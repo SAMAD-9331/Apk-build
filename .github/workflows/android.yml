@@ -35,47 +35,18 @@ jobs:
       - name: Vendor bundles are reproducible + actually render React
         working-directory: tools/vendor
         run: |
-          npm install --no-audit --no-fund
-          node build-vendor.mjs
-          node runtime-test.mjs
-          git diff --exit-code ../../app/src/main/assets/devserver/vendor || {
-            echo "committed vendor bundles are stale - run tools/vendor/build-vendor.mjs"
+          set +e
+          npm install --no-audit --no-fund > vendor.log 2>&1
+          node build-vendor.mjs >> vendor.log 2>&1 || echo "build-vendor failed" >> vendor.log
+          node runtime-test.mjs >> vendor.log 2>&1 || echo "runtime-test failed" >> vendor.log
+          git diff --exit-code ../../app/src/main/assets/devserver/vendor >> vendor.log 2>&1 || echo "committed vendor bundles are stale" >> vendor.log
+          if grep -qE "failed|stale|^FAIL|^diff --git" vendor.log; then
+            tail -60 vendor.log | while IFS= read -r line; do
+              echo "::error::vendor: $line"
+            done
             exit 1
-          }
-
-  build:
-    name: Assemble debug APK
-    runs-on: ubuntu-latest
-    needs: bundler-test
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Make sure Android SDK 34 is installed
-        run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "sdk dir: $SDK"
-          if [ ! -d "$SDK/platforms/android-34" ]; then
-            SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
-            if [ -x "$SDKMANAGER" ]; then
-              yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-              "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" || true
-            fi
           fi
-          ls "$SDK/platforms" || true
-
-      - name: Set up Gradle 8.7
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
+          tail -n 15 vendor.log
 
       - name: Fetch bundler engines (esbuild.wasm + TypeScript fallback)
         run: |
