@@ -162,12 +162,27 @@ jobs:
           name: server-apk
           path: dist
 
-      - name: Enable KVM
+      - name: Detect KVM and pick emulator options
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          ls -l /dev/kvm || true
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules || true
+          sudo udevadm control --reload-rules || true
+          sudo udevadm trigger --name-match=kvm || true
+          {
+            echo "--- /dev/kvm ---"
+            ls -l /dev/kvm 2>&1 || true
+            echo "--- cpu virt flags ---"
+            grep -m1 -oE '(vmx|svm)' /proc/cpuinfo || echo "none"
+            echo "--- env ---"
+            uname -a
+            free -g || true
+            nproc || true
+          } | tee env-report.txt
+          BASE_OPTS="-no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none"
+          if [ -e /dev/kvm ] && [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            echo "EMU_OPTS=$BASE_OPTS" >> "$GITHUB_ENV"
+          else
+            echo "EMU_OPTS=$BASE_OPTS -accel off" >> "$GITHUB_ENV"
+          fi
 
       - name: Run smoke test on emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -177,22 +192,32 @@ jobs:
           arch: x86_64
           profile: pixel_5
           disable-animations: true
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          emulator-boot-timeout: 1200
+          emulator-options: ${{ env.EMU_OPTS }}
           script: bash tools/smoke/smoke.sh
 
-      - name: Publish smoke log on failure
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          if [ ! -f smoke.log ]; then echo "no smoke.log"; exit 0; fi
-          tail -c 55000 smoke.log > /tmp/report.txt
-          {
-            echo "Emulator smoke test failed (run ${{ github.run_number }}, commit ${{ github.sha }})."
-            echo
-            echo '```'
-            cat /tmp/report.txt
-            echo '```'
-          } > /tmp/body.txt
-          gh api -X POST "repos/${{ github.repository }}/issues/1/comments" -F body=@/tmp/body.txt > /dev/null \
-            && echo "posted smoke log to PR #1" || echo "could not post comment"
+      - name: Publish smoke log
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { return '(' + f + ' missing: ' + e.message + ')'; } };
+            const body = [
+              '### Emulator smoke test report (run ' + context.runNumber + ')',
+              '',
+              '**env-report.txt**',
+              '```',
+              read('env-report.txt').slice(-3000),
+              '```',
+              '**smoke.log (tail)**',
+              '```',
+              read('smoke.log').slice(-55000),
+              '```'
+            ].join('\n');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: 1,
+              body: body.slice(0, 65000)
+            });
