@@ -129,7 +129,9 @@ jobs:
             assets/ts/typescript.js \
             assets/sample/index.html \
             assets/sample/main.ts \
-            assets/sample/hello.tsx ; do
+            assets/sample/hello.tsx \
+            assets/sample-bundle/index.html \
+            assets/sample-bundle/node_modules/tiny-lib/lib/index.js ; do
             unzip -l dist/server.apk | grep -q "$f" || { echo "MISSING: $f"; exit 1; }
             echo "ok  $f"
           done

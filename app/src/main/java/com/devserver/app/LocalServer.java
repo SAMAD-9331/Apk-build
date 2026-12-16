@@ -401,6 +401,8 @@ public class LocalServer {
             } else {
                 writeText(out, 404, "Not Found", "unknown vendor file", headOnly);
             }
+        } else if ("sample".equals(name)) {
+            serveSample(param(query, "name"), out, headOnly);
         } else if ("missing.js".equals(name)) {
             String spec = param(query, "spec");
             serveText(out, "application/javascript; charset=utf-8",
@@ -520,6 +522,37 @@ public class LocalServer {
                 + "  document.body.appendChild(box);\n"
                 + "}\n"
                 + "export default undefined;\n";
+    }
+
+    /** Replaces the project with one of the sample projects bundled in the APK. */
+    private void serveSample(String sampleName, OutputStream out, boolean headOnly) throws IOException {
+        String name = sampleName == null ? "sample" : sampleName;
+        if (!"sample".equals(name) && !"sample-bundle".equals(name)) {
+            writeText(out, 404, "Not Found", "unknown sample: " + escapeHtml(name), headOnly);
+            return;
+        }
+        try {
+            ZipImporter.deleteRecursive(root);
+            //noinspection ResultOfMethodCallIgnored
+            root.mkdirs();
+            int files = AssetLoader.copyDir(assets, name, root);
+            boolean cdn = false;
+            try {
+                cdn = new JSONObject(configJson).optBoolean("cdn", false);
+            } catch (Exception ignored) {
+                cdn = false;
+            }
+            setConfig(ProjectConfig.build(root, cdn));
+            log("sample loaded: " + name + " (" + files + " files)");
+            JSONObject response = new JSONObject();
+            response.put("ok", true);
+            response.put("sample", name);
+            response.put("files", files);
+            serveText(out, "application/json; charset=utf-8", response.toString(), headOnly);
+        } catch (Exception e) {
+            log("sample load failed: " + e);
+            writeText(out, 500, "Error", "sample copy failed: " + escapeHtml(String.valueOf(e)), headOnly);
+        }
     }
 
     private void serveRaw(String rawPath, OutputStream out, boolean headOnly) throws IOException {

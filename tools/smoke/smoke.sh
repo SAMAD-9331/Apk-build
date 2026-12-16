@@ -151,20 +151,8 @@ else
 fi
 
 echo "== offline bundle mode (node_modules from the project) =="
-push_tree() { # local_dir
-  local src=$1
-  ( cd "$src" && find . -type f | while IFS= read -r f; do
-      dir=$(dirname "$f")
-      adb shell run-as "$PKG" mkdir -p "files/www/$dir" >/dev/null 2>&1
-      base64 -w0 "$f" | adb shell run-as "$PKG" sh -c "base64 -d > files/www/$f" || true
-    done )
-}
-adb shell run-as "$PKG" rm -rf files/www || dbg "rm -rf files/www failed"
-push_tree tools/smoke/bundle-project
-dbg "www: $(adb shell run-as "$PKG" ls files/www 2>&1 | tr '\n' ' ')"
-dbg "node_modules: $(adb shell run-as "$PKG" ls files/www/node_modules 2>&1 | tr '\n' ' ')"
-dbg "tiny-lib: $(adb shell run-as "$PKG" cat files/www/node_modules/tiny-lib/lib/index.js 2>&1 | head -1)"
-curl -s -m 20 "$BASE/__devserver/config?reload=1" > /dev/null || dbg "config reload failed"
+sample_result=$(curl -s -m 90 "$BASE/__devserver/sample?name=sample-bundle" 2>/dev/null || true)
+dbg "sample endpoint: $sample_result"
 dbg "health: $(curl -s -m 10 "$BASE/__devserver/health")"
 check "health shows bundle mode" "$BASE/__devserver/health" '"mode":"bundle"'
 check "health detected the entry" "$BASE/__devserver/health" '/src/main.tsx'

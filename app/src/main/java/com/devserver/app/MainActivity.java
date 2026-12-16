@@ -231,6 +231,17 @@ public class MainActivity extends Activity {
         row2.addView(browserBtn, w4);
         col.addView(row2, lp(WRAP_CONTENT, 0f));
 
+        Button bundleSampleBtn = new Button(this);
+        bundleSampleBtn.setText("Load offline bundle sample");
+        bundleSampleBtn.setAllCaps(false);
+        bundleSampleBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                loadSample("sample-bundle");
+            }
+        });
+        col.addView(bundleSampleBtn, lp(WRAP_CONTENT, 0f));
+
         Button testBtn = new Button(this);
         testBtn.setText("Self test (bundler)");
         testBtn.setAllCaps(false);
@@ -445,6 +456,39 @@ public class MainActivity extends Activity {
                         public void run() {
                             log("Import failed: " + e);
                             toast("Import failed");
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private void loadSample(final String sampleName) {
+        log("Loading sample: " + sampleName + " ...");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    ZipImporter.deleteRecursive(wwwDir);
+                    //noinspection ResultOfMethodCallIgnored
+                    wwwDir.mkdirs();
+                    final int files = AssetLoader.copyDir(getAssets(), sampleName, wwwDir);
+                    ui.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (server != null) {
+                                server.setConfig(ProjectConfig.build(wwwDir, isCdnAllowed()));
+                            }
+                            refreshStatus();
+                            log("Sample loaded: " + sampleName + " (" + files + " files)");
+                            toast("Sample loaded");
+                        }
+                    });
+                } catch (final Exception e) {
+                    ui.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            log("Sample load failed: " + e);
                         }
                     });
                 }
