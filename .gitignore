@@ -1,0 +1,23 @@
+# Gradle / Android
+.gradle/
+build/
+*/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Generated at build time (downloaded from npm by the workflow, ~9 MB)
+app/src/main/assets/ts/typescript.js
+app/src/main/assets/ts/TYPESCRIPT-LICENSE.txt
+
+# Build output helpers
+dist/
+*.apk
+*.keystore
+*.jks

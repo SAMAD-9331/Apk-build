@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dev Server &mdash; sample project</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <h1>Dev Server</h1>
+      <p class="sub">Ye sample project phone ke andar se serve ho raha hai.</p>
+    </header>
+
+    <section class="card" id="ts-card">
+      <h2>1. TypeScript (.ts)</h2>
+      <p id="ts-status" class="muted">loading&hellip;</p>
+      <div id="ts-mount"></div>
+    </section>
+
+    <section class="card">
+      <h2>2. TSX / JSX (.tsx)</h2>
+      <div id="tsx-mount"><p class="muted">loading&hellip;</p></div>
+    </section>
+
+    <section class="card">
+      <h2>3. Apna project</h2>
+      <ol>
+        <li>Project ko <code>.zip</code> me pack karo.</li>
+        <li>App me <strong>Import project (.zip)</strong> dabao.</li>
+        <li><strong>Start</strong> dabao, phir <strong>Preview</strong>.</li>
+      </ol>
+      <p class="muted">index.html root me hona chahiye. <code>.ts</code>, <code>.tsx</code> aur
+        <code>.jsx</code> files request par JavaScript me convert hoti hain.</p>
+    </section>
+
+    <footer class="muted">served by Dev Server &middot; <span id="clock"></span></footer>
+  </main>
+
+  <script src="/react-lite.js"></script>
+  <script type="module" src="/main.ts"></script>
+  <script type="module" src="/hello.tsx"></script>
+</body>
+</html>

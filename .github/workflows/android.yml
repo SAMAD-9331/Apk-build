@@ -1,0 +1,96 @@
+name: Build APK
+
+on:
+  push:
+    branches:
+      - main
+      - 'arena/**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Assemble debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Make sure Android SDK 34 is installed
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "sdk dir: $SDK"
+          if [ ! -d "$SDK/platforms/android-34" ]; then
+            SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+            if [ -x "$SDKMANAGER" ]; then
+              yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+              "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" || true
+            fi
+          fi
+          ls "$SDK/platforms" || true
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Fetch TypeScript compiler (for on-device TS/TSX transpiling)
+        run: |
+          set -e
+          mkdir -p app/src/main/assets/ts
+          curl -fsSL --retry 3 https://registry.npmjs.org/typescript/-/typescript-5.6.3.tgz -o /tmp/typescript.tgz
+          tar -xzf /tmp/typescript.tgz -C /tmp
+          cp /tmp/package/lib/typescript.js app/src/main/assets/ts/typescript.js
+          cp /tmp/package/LICENSE.txt app/src/main/assets/ts/TYPESCRIPT-LICENSE.txt || true
+          ls -lh app/src/main/assets/ts/
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace --console=plain
+
+      - name: Show output
+        run: |
+          find app/build/outputs -name "*.apk" -exec ls -lh {} \;
+
+      - name: Rename APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/server.apk"
+          ls -lh dist/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-apk
+          path: dist/server.apk
+          if-no-files-found: error
+
+      - name: Publish rolling release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: Dev Server - latest APK
+          body: |
+            Auto built from `${{ github.sha }}` on branch `${{ github.ref_name }}`.
+
+            **Direct download:** `server.apk` (debug signed, installable with "Unknown sources" allowed).
+
+            Install: download -> allow install from this source -> open -> import a .zip project -> Start -> Preview.
+          files: dist/server.apk
+          make_latest: true

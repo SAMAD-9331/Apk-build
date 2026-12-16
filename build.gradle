@@ -1,0 +1,5 @@
+// Root build file. Single module app, kept dependency-free on purpose so the
+// GitHub Actions build has almost nothing that can fail to resolve.
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}
