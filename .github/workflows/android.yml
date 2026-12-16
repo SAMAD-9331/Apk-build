@@ -35,18 +35,20 @@ jobs:
       - name: Vendor bundles are reproducible + actually render React
         working-directory: tools/vendor
         run: |
-          set +e
-          npm install --no-audit --no-fund > vendor.log 2>&1
-          node build-vendor.mjs >> vendor.log 2>&1 || echo "build-vendor failed" >> vendor.log
-          node runtime-test.mjs >> vendor.log 2>&1 || echo "runtime-test failed" >> vendor.log
-          git diff --exit-code ../../app/src/main/assets/devserver/vendor >> vendor.log 2>&1 || echo "committed vendor bundles are stale" >> vendor.log
-          if grep -qE "failed|stale|^FAIL|^diff --git" vendor.log; then
-            tail -60 vendor.log | while IFS= read -r line; do
+          status=0
+          npm install --no-audit --no-fund > vendor.log 2>&1 || status=1
+          node build-vendor.mjs >> vendor.log 2>&1 || status=1
+          node runtime-test.mjs >> vendor.log 2>&1 || status=1
+          if [ "$status" = "0" ]; then
+            git diff --exit-code ../../app/src/main/assets/devserver/vendor >> vendor.log 2>&1 || status=1
+          fi
+          tail -n 15 vendor.log
+          if [ "$status" != "0" ]; then
+            tail -40 vendor.log | while IFS= read -r line; do
               echo "::error::vendor: $line"
             done
             exit 1
           fi
-          tail -n 15 vendor.log
 
   build:
     name: Assemble debug APK
