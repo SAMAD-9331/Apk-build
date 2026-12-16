@@ -73,6 +73,21 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk "dist/server.apk"
           ls -lh dist/
 
+      - name: Verify APK contents
+        run: |
+          set -e
+          echo "== badging =="
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
+          "$AAPT" dump badging dist/server.apk | head -5 || true
+          echo "== assets inside the apk =="
+          unzip -l dist/server.apk | grep -E "assets/(ts/typescript.js|sample/index.html|sample/main.ts|sample/hello.tsx)" || true
+          for f in assets/ts/typescript.js assets/sample/index.html assets/sample/main.ts assets/sample/hello.tsx; do
+            unzip -l dist/server.apk | grep -q "$f" || { echo "MISSING: $f"; exit 1; }
+          done
+          echo "== classes =="
+          unzip -p dist/server.apk classes.dex | head -c 8 | xxd | head -1
+          echo "APK verified."
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:

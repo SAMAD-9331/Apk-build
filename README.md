@@ -58,6 +58,8 @@ Pehli baar app khulte hi ek **sample project** load hota hai jo dikhata hai ki
 - JSX ke liye `React.createElement` global chahiye (sample me `react-lite.js` hai).
 - Server app band/`Stop` karne par ruk jata hai (background service nahi hai).
 - Debug key se signed APK hai — personal use ke liye; Play Store ke liye apna keystore chahiye.
+- TS/TSX transpile phone ke **Android System WebView** me chalta hai, to usko updated rakho.
+  Agar WebView bahut purana ho to app file ko jaisa hai waisa hi serve kar deta hai (server band nahi hota).
 
 ---
 
