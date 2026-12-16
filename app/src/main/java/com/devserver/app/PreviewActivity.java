@@ -85,7 +85,7 @@ public class PreviewActivity extends Activity {
         controls.addView(chip("\u26f6", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                setImmersive(!immersive);
+                applyImmersive(!immersive);
             }
         }));
         controls.addView(chip("\u2715", new View.OnClickListener() {
@@ -105,7 +105,7 @@ public class PreviewActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
-        setImmersive(true);
+        applyImmersive(true);
         webView.loadUrl(url);
     }
 
@@ -125,7 +125,7 @@ public class PreviewActivity extends Activity {
         return button;
     }
 
-    private void setImmersive(boolean on) {
+    private void applyImmersive(boolean on) {
         immersive = on;
         // legacy system-ui flags work on every supported API (24+) and need no
         // android 30 only types
@@ -147,7 +147,7 @@ public class PreviewActivity extends Activity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && immersive) {
-            setImmersive(true);
+            applyImmersive(true);
         }
     }
 
