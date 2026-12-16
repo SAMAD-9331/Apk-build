@@ -197,7 +197,7 @@ jobs:
           script: bash tools/smoke/smoke.sh
 
       - name: Publish smoke log as annotations
-        if: always()
+        if: failure()
         run: |
           if [ -f env-report.txt ]; then
             while IFS= read -r line; do echo "::notice::env $line"; done < env-report.txt

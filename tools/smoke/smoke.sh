@@ -95,7 +95,7 @@ check_absent() { # label url needle
 
 echo "== project config from package.json =="
 check "package.json deps read" "$BASE/__devserver/config" '"react"'
-check "tsconfig paths alias read" "$BASE/__devserver/config" '"@", *"/src"\|"@","/src"' || true
+check "tsconfig paths alias read" "$BASE/__devserver/config" '"@","/src"'
 
 echo "== static + overlay =="
 check "index.html served" "$BASE/" "<!doctype html"
@@ -113,6 +113,7 @@ check "react-dom/client -> esm.sh" "$BASE/vite-style.tsx" "esm.sh/react-dom@18/c
 check "css import module" "$BASE/vite-style.tsx" "css.js?p=%2Fstyle.css"
 check "json import module" "$BASE/vite-style.tsx" "json.js?p=%2Fdata.json"
 check "svg import module" "$BASE/vite-style.tsx" "asset.js?p=%2Flogo.svg"
+check "tsconfig alias @ resolved" "$BASE/vite-style.tsx" '"/src/lib/helper"'
 check "import.meta.env inlined" "$BASE/vite-style.tsx" 'development'
 check_absent "no bare react import left" "$BASE/vite-style.tsx" "from \"react\""
 
@@ -121,7 +122,12 @@ check "css.js injects a link tag" "$BASE/__devserver/css.js?p=%2Fstyle.css" "cre
 check "json.js exports an object" "$BASE/__devserver/json.js?p=%2Fdata.json" "export default"
 check "asset.js exports a url" "$BASE/__devserver/asset.js?p=%2Flogo.svg" "/__raw?p="
 check "raw asset bytes" "$BASE/__raw?p=%2Flogo.svg" "<svg"
-check "typescript fallback asset present" "$BASE/__devserver/typescript.js" "ts.transpileModule\|transpileModule"
+ts_len=$(curl -s -m 30 -I "$BASE/__devserver/typescript.js" | tr -d '\r' | awk 'tolower($1)=="content-length:"{print $2}')
+if [ "${ts_len:-0}" -gt 1000000 ]; then
+  pass "typescript fallback asset served ($ts_len bytes)"
+else
+  fail "typescript fallback asset missing (content-length: ${ts_len:-none})"
+fi
 
 echo "== wasm size =="
 wasm=$(curl -s -m 60 -o /dev/null -w '%{size_download}' "$BASE/__devserver/esbuild.wasm" 2>/dev/null || echo 0)

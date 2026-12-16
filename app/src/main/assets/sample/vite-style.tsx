@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import "./style.css";
 import data from "./data.json";
 import logo from "./logo.svg";
+import { sum, helperLabel } from "@/lib/helper";
 
 interface Stat {
   label: string;
@@ -24,6 +25,7 @@ const stats: Stat[] = [
   { label: "json import", detail: "./data.json" },
   { label: "svg import", detail: "./logo.svg" },
   { label: "import.meta.env", detail: String(import.meta.env.MODE) },
+  { label: helperLabel, detail: "sum = " + sum([1, 2, 3]).total },
 ];
 
 function Demo() {

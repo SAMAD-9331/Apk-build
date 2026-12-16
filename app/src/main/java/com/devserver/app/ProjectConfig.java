@@ -44,7 +44,9 @@ public final class ProjectConfig {
             config.put("deps", readDeps(projectDir));
             config.put("env", readEnv(projectDir));
             config.put("alias", readAliases(projectDir));
-            String json = config.toString();
+            // org.json escapes '/' as '\/', which is valid JSON but noisy in logs;
+            // both forms parse to the same string.
+            String json = config.toString().replace("\\/", "/");
             Log.i(TAG, "config: " + (json.length() > 500 ? json.substring(0, 500) + "..." : json));
             return json;
         } catch (Exception e) {
