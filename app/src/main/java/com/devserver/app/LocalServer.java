@@ -455,7 +455,8 @@ public class LocalServer {
         } catch (Exception ignored) {
             // nothing
         }
-        return json.toString();
+        // org.json escapes '/' as '\/'; both parse the same, but readable is nicer
+        return json.toString().replace("\\/", "/");
     }
 
     private String cssModule(String rawPath) {
@@ -557,7 +558,7 @@ public class LocalServer {
 
     private void serveRaw(String rawPath, OutputStream out, boolean headOnly) throws IOException {
         String path = normalizeRequestPath(rawPath);
-        File file = resolve(path);
+        File file = resolveExact(path);
         if (file == null || file.isDirectory()) {
             writeText(out, 404, "Not Found", "raw not found: " + escapeHtml(path), headOnly);
             return;
@@ -693,6 +694,24 @@ public class LocalServer {
                 }
             }
             return null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** Exact path lookup, no extension / index fallbacks (used by the bundler). */
+    private File resolveExact(String path) {
+        String rel = path;
+        while (rel.startsWith("/")) {
+            rel = rel.substring(1);
+        }
+        try {
+            String base = rootPath != null ? rootPath : root.getCanonicalPath();
+            File file = new File(root, rel).getCanonicalFile();
+            if (!isInside(base, file) || !file.isFile()) {
+                return null;
+            }
+            return file;
         } catch (IOException e) {
             return null;
         }
