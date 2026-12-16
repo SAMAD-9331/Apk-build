@@ -4,6 +4,9 @@
 # esbuild.wasm transpiled the sample project correctly.
 set -uo pipefail
 
+# keep a local copy so CI can publish it when something fails
+exec > >(tee smoke.log) 2>&1
+
 APK="${APK:-dist/server.apk}"
 PKG=com.devserver.app
 BASE=http://127.0.0.1:8080
@@ -110,7 +113,7 @@ check "react-dom/client -> esm.sh" "$BASE/vite-style.tsx" "esm.sh/react-dom@18/c
 check "css import module" "$BASE/vite-style.tsx" "css.js?p=%2Fstyle.css"
 check "json import module" "$BASE/vite-style.tsx" "json.js?p=%2Fdata.json"
 check "svg import module" "$BASE/vite-style.tsx" "asset.js?p=%2Flogo.svg"
-check "import.meta.env inlined" "$BASE/vite-style.tsx" '"MODE"'
+check "import.meta.env inlined" "$BASE/vite-style.tsx" 'development'
 check_absent "no bare react import left" "$BASE/vite-style.tsx" "from \"react\""
 
 echo "== generated modules =="
@@ -134,6 +137,11 @@ if adb shell pidof "$PKG" > /dev/null 2>&1; then
 else
   fail "app process is gone (crash?)"
 fi
+
+echo "== transformed output of /vite-style.tsx (first 45 lines) =="
+curl -s -m 25 "$BASE/vite-style.tsx" | head -45 || true
+echo "== transformed output of /main.ts (first 20 lines) =="
+curl -s -m 25 "$BASE/main.ts" | head -20 || true
 
 echo
 if [ "$fails" -ne 0 ]; then

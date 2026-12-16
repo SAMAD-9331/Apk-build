@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: apk-${{ github.ref }}
@@ -178,3 +179,20 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: bash tools/smoke/smoke.sh
+
+      - name: Publish smoke log on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ ! -f smoke.log ]; then echo "no smoke.log"; exit 0; fi
+          tail -c 55000 smoke.log > /tmp/report.txt
+          {
+            echo "Emulator smoke test failed (run ${{ github.run_number }}, commit ${{ github.sha }})."
+            echo
+            echo '```'
+            cat /tmp/report.txt
+            echo '```'
+          } > /tmp/body.txt
+          gh api -X POST "repos/${{ github.repository }}/issues/1/comments" -F body=@/tmp/body.txt > /dev/null \
+            && echo "posted smoke log to PR #1" || echo "could not post comment"
