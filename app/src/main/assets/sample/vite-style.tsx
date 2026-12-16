@@ -5,8 +5,10 @@
 //   ./data.json               -> export default {...}
 //   ./logo.svg                -> URL string
 //   import.meta.env.*         -> from .env (Vite style)
+//   lucide-react              -> bundled icon set inside the APK (offline)
 
 import { useMemo, useState } from "react";
+import { Check, Play } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import data from "./data.json";
@@ -44,17 +46,20 @@ function Demo() {
           <span className="badge ok">{stat.detail}</span>
         </div>
       ))}
-      <p className="muted" style={{ marginTop: "10px" }}>
+      <p className="muted" style={{ marginTop: "10px", display: "flex", alignItems: "center", gap: "8px" }}>
         <button className="badge ok" onClick={() => setClicks(clicks + 1)}>
           clicked {clicks}
         </button>
+        <span style={{ display: "inline-flex", gap: "4px", color: "#22d3ee" }} title="lucide-react icons">
+          <Check size={18} /> <Play size={18} />
+        </span>
       </p>
     </div>
   );
 }
 
 // no-op marker used by the smoke test to prove nothing was rewritten wrongly
-const imports: string[] = ["react", "react-dom/client", "css", "json", "svg"];
+const imports: string[] = ["react", "react-dom/client", "lucide-react", "css", "json", "svg"];
 
 const mount = document.getElementById("vite-mount");
 if (mount) {
