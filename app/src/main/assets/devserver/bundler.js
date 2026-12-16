@@ -33,7 +33,14 @@ var VENDOR = {
   'react-dom': '/__devserver/vendor/react-dom.js',
   'react-dom/client': '/__devserver/vendor/react-dom-client.js',
   'react/jsx-runtime': '/__devserver/vendor/jsx-runtime.js',
-  'react/jsx-dev-runtime': '/__devserver/vendor/jsx-dev-runtime.js'
+  'react/jsx-dev-runtime': '/__devserver/vendor/jsx-dev-runtime.js',
+  // icon set is ESM only and has ~3000 named exports, so it is served as a real
+  // module instead of going through an export-name shim
+  'lucide-react': '/__devserver/vendor/lucide-react.js'
+};
+
+var VENDOR_ESM_ONLY = {
+  '/__devserver/vendor/lucide-react.js': true
 };
 
 // Runtime export names of the vendored modules (tools/vendor/build-vendor.mjs
@@ -293,10 +300,91 @@ function defineFor(cfg) {
   };
 }
 
+var MISSING_MODULE_PATH = '/__devserver/missing.js';
+
+/**
+ * Swap `import { Check } from "/__devserver/missing.js?..."` for a default
+ * import + destructuring. A placeholder module cannot provide real named
+ * exports, and a missing named export is a hard SyntaxError that blanks the
+ * whole page.
+ */
+export function rewriteMissingImports(code) {
+  var text = String(code);
+  if (text.indexOf(MISSING_MODULE_PATH) < 0) {
+    return text;
+  }
+  var counter = 0;
+
+  function isMissing(quoted) {
+    return quoted.slice(1, -1).indexOf(MISSING_MODULE_PATH) === 0;
+  }
+  function bindings(list) {
+    return list
+      .split(',')
+      .map(function (part) { return part.trim(); })
+      .filter(Boolean)
+      .map(function (part) { return part.replace(/\s+as\s+/g, ': '); })
+      .join(', ');
+  }
+  function exportNames(list) {
+    return list
+      .split(',')
+      .map(function (part) { return part.trim(); })
+      .filter(Boolean)
+      .join(', ');
+  }
+
+  // import Def, { A as B } from "missing"
+  text = text.replace(
+    /(^|\n)[ \t]*import[ \t]+([A-Za-z_$][\w$]*)[ \t]*,[ \t]*\{([^{}]*)\}[ \t]*from[ \t]*("[^"]+");?/g,
+    function (whole, lead, def, list, quoted) {
+      if (!isMissing(quoted)) return whole;
+      counter += 1;
+      return lead + 'import ' + def + ' from ' + quoted + ';\nconst { ' + bindings(list)
+        + ' } = ' + def + ';';
+    }
+  );
+
+  // import { A as B } from "missing"
+  text = text.replace(
+    /(^|\n)[ \t]*import[ \t]*\{([^{}]*)\}[ \t]*from[ \t]*("[^"]+");?/g,
+    function (whole, lead, list, quoted) {
+      if (!isMissing(quoted)) return whole;
+      counter += 1;
+      var local = '__missingPkg' + counter;
+      return lead + 'import ' + local + ' from ' + quoted + ';\nconst { ' + bindings(list)
+        + ' } = ' + local + ';';
+    }
+  );
+
+  // export { A as B } from "missing"
+  text = text.replace(
+    /(^|\n)[ \t]*export[ \t]*\{([^{}]*)\}[ \t]*from[ \t]*("[^"]+");?/g,
+    function (whole, lead, list, quoted) {
+      if (!isMissing(quoted)) return whole;
+      counter += 1;
+      var local = '__missingPkg' + counter;
+      return lead + 'import ' + local + ' from ' + quoted + ';\nconst { ' + bindings(list)
+        + ' } = ' + local + ';\nexport { ' + exportNames(list) + ' };';
+    }
+  );
+
+  // export * from "missing": a proxy cannot be star re-exported
+  text = text.replace(
+    /(^|\n)[ \t]*export[ \t]*\*[ \t]*from[ \t]*("[^"]+");?/g,
+    function (whole, lead, quoted) {
+      if (!isMissing(quoted)) return whole;
+      return lead + '/* dev-server: skipped re-export from a missing package */';
+    }
+  );
+
+  return text;
+}
+
 export async function transformCode(code, fileName, cfg) {
   if (!engine) throw new Error('bundler engine not ready');
   var js = await engine.transform(code, fileName, cfg);
-  return rewriteImports(js, fileName, cfg);
+  return rewriteMissingImports(rewriteImports(js, fileName, cfg));
 }
 
 // ------------------------------------------------------------ bundle mode
@@ -477,6 +565,9 @@ export async function resolveForBundle(spec, importer, cfg, io) {
   }
 
   if (VENDOR[clean]) {
+    if (VENDOR_ESM_ONLY[VENDOR[clean]]) {
+      return { external: true, path: VENDOR[clean] };
+    }
     return { vendor: VENDOR[clean], path: VENDOR[clean] };
   }
   if (cfg && cfg.cdn === true) {

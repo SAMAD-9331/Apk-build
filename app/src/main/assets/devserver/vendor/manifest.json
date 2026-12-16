@@ -1,6 +1,7 @@
 {
   "react.js": {
     "bytes": 8376,
+    "exportCount": 36,
     "exports": [
       "Children",
       "Component",
@@ -38,10 +39,12 @@
       "useSyncExternalStore",
       "useTransition",
       "version"
-    ]
+    ],
+    "esmOnly": false
   },
   "react-dom.js": {
     "bytes": 136518,
+    "exportCount": 12,
     "exports": [
       "__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED",
       "createPortal",
@@ -55,28 +58,40 @@
       "unstable_batchedUpdates",
       "unstable_renderSubtreeIntoContainer",
       "version"
-    ]
+    ],
+    "esmOnly": false
   },
   "react-dom-client.js": {
     "bytes": 1533,
+    "exportCount": 2,
     "exports": [
       "createRoot",
       "hydrateRoot"
-    ]
+    ],
+    "esmOnly": false
   },
   "jsx-runtime.js": {
     "bytes": 2897,
+    "exportCount": 3,
     "exports": [
       "Fragment",
       "jsx",
       "jsxs"
-    ]
+    ],
+    "esmOnly": false
   },
   "jsx-dev-runtime.js": {
     "bytes": 746,
+    "exportCount": 2,
     "exports": [
       "Fragment",
       "jsxDEV"
-    ]
+    ],
+    "esmOnly": false
+  },
+  "lucide-react.js": {
+    "bytes": 1218147,
+    "exportCount": 7562,
+    "esmOnly": true
   }
 }

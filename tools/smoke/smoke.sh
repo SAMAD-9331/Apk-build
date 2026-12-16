@@ -127,6 +127,16 @@ check "tsconfig alias @ resolved" "$BASE/vite-style.tsx" '"/src/lib/helper"'
 check "import.meta.env inlined" "$BASE/vite-style.tsx" 'development'
 check_absent "no bare react import left" "$BASE/vite-style.tsx" "from \"react\""
 
+check "lucide icons -> vendored icon set" "$BASE/vite-style.tsx" "/__devserver/vendor/lucide-react.js"
+missing_out=$(curl -s -m 20 "$BASE/missing-pkg.tsx" 2>/dev/null || true)
+check_body "missing package -> placeholder module" "$missing_out" "missing.js?spec=not-a-real-pkg"
+check_body "missing named import is destructured" "$missing_out" "const { MagicIcon }"
+if printf '%s' "$missing_out" | grep -qE 'import[[:space:]]*\{[^}]*\}[[:space:]]*from[^\n]*missing\.js'; then
+  fail "named import left on the placeholder module"
+else
+  pass "no named import left on the placeholder module"
+fi
+
 echo "== generated modules =="
 check "css.js injects a link tag" "$BASE/__devserver/css.js?p=%2Fstyle.css" "createElement('link')"
 check "json.js exports an object" "$BASE/__devserver/json.js?p=%2Fdata.json" "export default"
@@ -170,6 +180,18 @@ if [ "$(curl -s -m 90 "$BASE/__devserver/vendor/react-dom.js" | grep -c "/__devs
   pass "vendor react-dom imports react statically"
 else
   fail "vendor react-dom does not import react statically ($vendor_dom_len bytes)"
+fi
+
+lucide_len=$(curl -s -m 60 -I "$BASE/__devserver/vendor/lucide-react.js" | tr -d '\r' | awk 'tolower($1)=="content-length:"{print $2}')
+if [ "${lucide_len:-0}" -gt 500000 ]; then
+  pass "vendored lucide-react served ($lucide_len bytes)"
+else
+  fail "vendored lucide-react missing (content-length: ${lucide_len:-none})"
+fi
+if [ "$(curl -s -m 20 "$BASE/__devserver/missing.js?spec=whatever" | grep -c "Proxy")" -gt 0 ]; then
+  pass "missing module is a permissive proxy stub"
+else
+  fail "missing module is not a proxy stub"
 fi
 
 echo "== wasm size =="

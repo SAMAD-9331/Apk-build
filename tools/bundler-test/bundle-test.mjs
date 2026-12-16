@@ -127,6 +127,9 @@ const r5 = await bundler.resolveForBundle('./App', '/src/main.tsx', cfg, io);
 ok(r5.path === '/src/App.tsx', './App -> ' + r5.path);
 const r6 = await bundler.resolveForBundle('./nope', '/src/main.tsx', cfg, io);
 ok(typeof r6.error === 'string', 'missing relative import reports an error');
+const rIcons = await bundler.resolveForBundle('lucide-react', '/src/main.tsx', cfg, io);
+ok(rIcons.external === true && rIcons.path === '/__devserver/vendor/lucide-react.js',
+  'lucide-react is a plain (ESM) vendor import in bundle mode');
 const r7 = await bundler.resolveForBundle('left-pad', '/src/main.tsx', cfg, io);
 ok(typeof r7.error === 'string' && r7.error.includes('Offline mode'),
   'unknown package in offline mode explains what to do');
@@ -223,7 +226,12 @@ const manifest = JSON.parse(
   await readFile('../../app/src/main/assets/devserver/vendor/manifest.json', 'utf8')
 );
 for (const [file, meta] of Object.entries(manifest)) {
-  const shipped = [...(meta.exports || [])].sort().join(',');
+  if (!meta.exports) {
+    // huge ESM-only modules (icon set) are served directly, no shim needed
+    ok(meta.esmOnly === true, `${file}: large module is flagged esmOnly`);
+    continue;
+  }
+  const shipped = [...meta.exports].sort().join(',');
   const shimmed = [...(bundler.VENDOR_EXPORTS[file] || [])].sort().join(',');
   ok(shipped === shimmed, `${file}: shim exports match the bundle (${meta.exports.length} names)`);
 }

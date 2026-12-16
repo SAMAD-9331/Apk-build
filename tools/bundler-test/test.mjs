@@ -72,7 +72,7 @@ const outMain = await bundler.transformCode(mainTsx, '/src/main.tsx', cfg);
 includes(outMain, '/__devserver/vendor/react.js', 'react -> vendored module (offline)');
 includes(outMain, '/__devserver/vendor/react-dom-client.js', 'react-dom/client -> vendored module');
 includes(outMain, '/__devserver/vendor/jsx-runtime.js', 'automatic JSX runtime -> vendored module');
-includes(outMain, '/__devserver/missing.js?spec=lucide-react', 'package not shipped -> clear offline error');
+includes(outMain, '/__devserver/vendor/lucide-react.js', 'lucide-react ships inside the APK');
 excludes(outMain, 'esm.sh', 'offline output never points at esm.sh');
 includes(outMain, '/__devserver/css.js?p=%2Fsrc%2Findex.css', 'css import -> css.js module');
 includes(outMain, '/__devserver/json.js?p=%2Fsrc%2Fdata.json', 'json import -> json.js module');
@@ -173,7 +173,47 @@ const nodeEnvCode = await bundler.transformCode(
 );
 includes(nodeEnvCode, '"development"', 'NODE_ENV -> development');
 
-console.log('\n[8] JSON env object');
+console.log('\n[8] bundled packages + missing packages');
+ok(bundler.resolveSpec('lucide-react', '/src/a.tsx', cfg) === '/__devserver/vendor/lucide-react.js',
+  'lucide-react comes from the APK');
+ok(bundler.resolveSpec('react-dom/client', '/src/a.tsx', cfg) === '/__devserver/vendor/react-dom-client.js',
+  'react-dom/client comes from the APK');
+ok(bundler.resolveSpec('left-pad', '/src/a.tsx', cfg) === '/__devserver/missing.js?spec=left-pad',
+  'unknown package -> placeholder module');
+
+const iconCode = await bundler.transformCode(
+  "import { Check, X as Close } from 'lucide-react';\nconst a = <Check size={16} />;\nconst b = <Close />;",
+  '/src/icons.tsx',
+  cfg
+);
+includes(iconCode, '/__devserver/vendor/lucide-react.js', 'icons resolve to the bundled icon set');
+
+const missingCode = await bundler.transformCode(
+  "import { MagicIcon } from 'not-a-real-pkg';\nexport const M = () => <MagicIcon />;",
+  '/src/missing.tsx',
+  cfg
+);
+includes(missingCode, 'missing.js?spec=not-a-real-pkg', 'missing package points at the placeholder');
+includes(missingCode, 'const { MagicIcon }', 'named import of a missing package is destructured');
+ok(!/import\s*\{[^}]*\}\s*from\s*["'][^"']*missing\.js/.test(missingCode),
+  'no named import left on the placeholder module');
+includes(missingCode, 'MagicIcon', 'the component is still referenced');
+ok(Array.isArray(bundler.VENDOR_EXPORTS['react.js']), 'vendor export list is exported for tests');
+
+console.log('\n[8b] rewriteMissingImports patterns');
+const rewritten = bundler.rewriteMissingImports(
+  'import { A, B as C } from "/__devserver/missing.js?spec=x";\n' +
+  'import D, { E } from "/__devserver/missing.js?spec=y";\n' +
+  'export { F as G } from "/__devserver/missing.js?spec=z";\n' +
+  'export * from "/__devserver/missing.js?spec=w";\n'
+);
+includes(rewritten, 'const { A, B: C }', 'named import -> destructuring with alias');
+includes(rewritten, 'const { E } = D', 'default + named import');
+includes(rewritten, 'export { F as G }', 're-export keeps its alias');
+ok(!rewritten.includes('export * from'), 'star re-export of a missing package is dropped');
+ok(bundler.rewriteMissingImports('const x = 1;') === 'const x = 1;', 'plain code untouched');
+
+console.log('\n[9] JSON env object');
 const env = bundler.envObject({ env: { VITE_X: '1' } });
 ok(env.MODE === 'development' && env.DEV === true && env.PROD === false, 'vite env defaults');
 ok(env.VITE_X === '1', 'custom env passthrough');

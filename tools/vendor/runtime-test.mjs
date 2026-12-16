@@ -17,8 +17,10 @@ const FILES = [
   'react-dom.js',
   'react-dom-client.js',
   'jsx-runtime.js',
-  'jsx-dev-runtime.js'
+  'jsx-dev-runtime.js',
+  'lucide-react.js'
 ];
+const MISSING_MODULE = path.resolve('../../app/src/main/assets/devserver/missing.js');
 
 let checks = 0;
 function ok(label, condition, detail = '') {
@@ -59,6 +61,12 @@ async function main() {
     'react-dom imports react statically',
     /import\s*\*\s*as\s*\w+\s*from\s*"\/__devserver\/vendor\/react\.js"/.test(domText)
   );
+
+  // the placeholder module is a static asset, copy it next to the vendor files
+  const missingCopy = path.join(dir, 'missing.js');
+  await cp(MISSING_MODULE, missingCopy);
+  const missingText = (await readFile(missingCopy, 'utf8')).split('/__devserver/vendor/').join('./');
+  await writeFile(missingCopy, missingText, 'utf8');
 
   // 3. run a real React app in jsdom using the shipped files
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
@@ -133,6 +141,64 @@ export { App, root };
   await tick();
 
   ok('useState updated the DOM after a click', /count: 1/.test(root.textContent || ''), root.textContent);
+
+  // 3b. the bundled icon set really renders an <svg>
+  const icons = await import(pathToFileURL(path.join(dir, 'lucide-react.js')).href);
+  ok('lucide-react ships named icons', icons.Check !== undefined && icons.Check !== null,
+    typeof icons.Check);
+  ok('lucide-react has many exports', Object.keys(icons).length > 1000, String(Object.keys(icons).length));
+
+  const iconsFile = path.join(dir, 'icons.mjs');
+  await writeFile(
+    iconsFile,
+    `import { createRoot } from "./react-dom-client.js";
+import { jsx } from "./jsx-runtime.js";
+import { Check, Play } from "./lucide-react.js";
+
+const host = document.createElement("div");
+host.id = "icons";
+document.body.appendChild(host);
+createRoot(host).render(jsx("div", { children: [jsx(Check, { size: 16 }), jsx(Play, { size: 24 })] }));
+`,
+    'utf8'
+  );
+  await import(pathToFileURL(iconsFile).href);
+  await tick();
+  const iconsHost = win.document.getElementById('icons');
+  ok('icons render as svg', (iconsHost.querySelectorAll('svg').length || 0) >= 2,
+    iconsHost.innerHTML.slice(0, 120));
+
+  // 3c. a package the APK does not have must not blank the page
+  const stubFile = path.join(dir, 'stub-check.mjs');
+  await writeFile(
+    stubFile,
+    `import { createRoot } from "./react-dom-client.js";
+import { jsx } from "./jsx-runtime.js";
+// the dev server rewrites named imports of a missing package like this
+import __missingPkg from "./missing.js?spec=not-a-real-pkg";
+const { DefinitelyNotAnIcon, someFn } = __missingPkg;
+
+const host = document.createElement("div");
+host.id = "stub";
+document.body.appendChild(host);
+createRoot(host).render(jsx(DefinitelyNotAnIcon, { size: 16 }));
+globalThis.__stubFnResult = someFn();
+`,
+    'utf8'
+  );
+  let stubError = null;
+  try {
+    await import(pathToFileURL(stubFile).href);
+  } catch (error) {
+    stubError = error;
+  }
+  ok('missing package module imports without throwing', stubError === null, String(stubError && stubError.message));
+  await tick();
+  const stubHost = win.document.getElementById('stub');
+  ok('missing component renders a placeholder instead of crashing',
+    !!stubHost.querySelector('[data-missing-package="not-a-real-pkg"]'), stubHost.innerHTML.slice(0, 120));
+  ok('missing functions are harmless', globalThis.__stubFnResult === undefined, String(globalThis.__stubFnResult));
+  ok('missing package shows a dismissible bar', !!win.document.getElementById('__devserver_missing_pkg'));
 
   // 4. react must be a single instance (two copies break hooks)
   const reactDirect = await import(pathToFileURL(path.join(dir, 'react.js')).href);

@@ -28,8 +28,8 @@ Har push par naya APK banta hai: **Actions** tab → latest run → artifact `se
 | Aapka project | Kya hota hai |
 |---|---|
 | zip me **`node_modules`** hai | poora project **ek bundle** ban jata hai (esbuild.wasm) — koi bhi package, CSS extract, zero internet |
-| `node_modules` nahi hai | `react`, `react-dom`, `react-dom/client`, `react/jsx-runtime` **APK ke andar pre-bundled** (142 KB) — normal Vite React app chalti hai |
-| koi package dono me nahi | page par laal error: *"node_modules zip me daalo, ya CDN on karo"* |
+| `node_modules` nahi hai | `react`, `react-dom`, `react-dom/client`, `react/jsx-runtime` aur **`lucide-react` icons** APK ke andar pre-bundled hain — normal Vite React app chalti hai |
+| koi package dono me nahi | **page crash nahi hota**: us package ki jagah placeholder module aata hai (icons ki jagah dashed box, functions `undefined`), neeche ek dismissible bar batati hai ki zip me `node_modules` daalo ya CDN on karo |
 
 **esm.sh / internet sirf tab** jab app me `Allow CDN (internet) for missing packages` tick karo.
 Default **off** hai aur preference save rehti hai.
@@ -50,6 +50,7 @@ Default **off** hai aur preference save rehti hai.
 | `import App from "./App"` | `App.tsx` / `.ts` / `.jsx` / `App/index.html` resolve |
 | `import { useState } from "react"` | node_modules se, warna APK ka bundled react |
 | `import { X } from "some-lib"` | `node_modules/some-lib` (package.json `exports`/`module`/`main`/`browser`) |
+| `import { Check } from "lucide-react"` | APK ka bundled icon set (7562 exports, ~1.2 MB) — poora icon library offline |
 | JSX / TSX | esbuild.wasm → `react/jsx-runtime` |
 | `import "./index.css"` | transform mode: `<link>` inject · bundle mode: CSS extract |
 | `import data from "./data.json"` | `export default {...}` |
@@ -104,23 +105,23 @@ Fail hone par **page ke neeche laal box** me file + line + reason dikhta hai, au
 
 CI ke 3 jobs green hone par hi APK release hota hai:
 
-1. **node tests** (`tools/bundler-test`) — 76 checks:
+1. **node tests** (`tools/bundler-test`) — 92 checks:
    transform mode (offline + CDN), real `node_modules` bundle mode, exports-map packages,
    css extraction, svg data url, helpful offline errors, path helpers.
 2. **APK build** — JDK 17 + SDK 34 + Gradle 8.7, phir APK ke andar assets verify
    (`esbuild.wasm`, vendor bundles, samples, engines).
-3. **vendor runtime test** (`tools/vendor/runtime-test.mjs`) — 15 checks: shipped React files
+3. **vendor runtime test** (`tools/vendor/runtime-test.mjs`) — 23 checks: shipped React files
    are copied, their vendor URLs rewritten and a component is **really rendered in jsdom**
-   (createRoot + jsx-runtime + `useState` click), so "Dynamic require of …" style breakage
-   cannot ship again.
+   (createRoot + jsx-runtime + `useState` click), a real `lucide-react` icon becomes an `<svg>`,
+   and a missing package renders a placeholder instead of blanking the page.
 4. **Emulator smoke test** (Android 13, real APK) — 41 checks:
    server up, esbuild.wasm ready, types stripped, vendored react served, **zero `esm.sh`**,
    `sample-bundle` load → `/__devserver/bundle.js` me node_modules code + vendor react-dom +
    extracted CSS, overlay, no crash, aur vendor files me koi `Dynamic require` nahi.
 
 ```bash
-cd tools/bundler-test && npm install && npm test          # 76 checks
-cd tools/vendor && npm install && npm run build && npm test  # vendor modules + 15 render checks
+cd tools/bundler-test && npm install && npm test          # 92 checks
+cd tools/vendor && npm install && npm run build && npm test  # vendor modules + 23 render checks
 ```
 
 ---

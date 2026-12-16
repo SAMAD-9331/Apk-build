@@ -144,6 +144,8 @@ jobs:
             assets/devserver/vendor/react-dom.js \
             assets/devserver/vendor/react-dom-client.js \
             assets/devserver/vendor/jsx-runtime.js \
+            assets/devserver/vendor/lucide-react.js \
+            assets/devserver/missing.js \
             assets/ts/typescript.js \
             assets/sample/index.html \
             assets/sample/main.ts \

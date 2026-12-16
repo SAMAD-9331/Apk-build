@@ -43,7 +43,9 @@ const PACKAGES = [
   { spec: 'react-dom', file: 'react-dom.js', shims: ['react'] },
   { spec: 'react-dom/client', file: 'react-dom-client.js', shims: ['react', 'react-dom'] },
   { spec: 'react/jsx-runtime', file: 'jsx-runtime.js', shims: ['react'] },
-  { spec: 'react/jsx-dev-runtime', file: 'jsx-dev-runtime.js', shims: ['react'] }
+  { spec: 'react/jsx-dev-runtime', file: 'jsx-dev-runtime.js', shims: ['react'] },
+  // very common icon set: ESM only, react is shimmed to the vendored copy
+  { spec: 'lucide-react', file: 'lucide-react.js', shims: ['react'], esmOnly: true }
 ];
 
 const baseOptions = {
@@ -164,7 +166,13 @@ for (const entry of PACKAGES) {
   }
 
   await writeFile(path.join(OUT_DIR, entry.file), output, 'utf8');
-  manifest[entry.file] = { bytes: output.length, exports: names };
+  // the icon set has ~3000 exports: keep the manifest readable
+  manifest[entry.file] = {
+    bytes: output.length,
+    exportCount: names.length,
+    exports: names.length <= 120 ? names : undefined,
+    esmOnly: entry.esmOnly === true
+  };
   console.log(
     `built ${entry.file.padEnd(22)} ${(output.length / 1024).toFixed(1).padStart(7)} kB  ` +
       `${names.length} exports`

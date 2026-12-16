@@ -415,14 +415,10 @@ public class LocalServer {
         } else if ("sample".equals(name)) {
             serveSample(param(query, "name"), out, headOnly);
         } else if ("missing.js".equals(name)) {
-            String spec = param(query, "spec");
-            serveText(out, "application/javascript; charset=utf-8",
-                    errorModule("import \"" + (spec == null ? "?" : spec) + "\"",
-                            "Ye package app ke andar nahi hai (offline mode).\n\n"
-                                    + "Do options:\n"
-                                    + "  1. Apne zip me node_modules folder daal do -> bundle mode offline chalega\n"
-                                    + "  2. App me \"Allow CDN (internet)\" on karo -> esm.sh se aayega"),
-                    headOnly);
+            // permissive placeholder module: a package that is not inside the
+            // APK must never blank the page (the old version threw a
+            // SyntaxError for every named import)
+            serveAsset(out, "devserver/missing.js", "application/javascript; charset=utf-8", headOnly);
         } else if ("bundle.js".equals(name)) {
             serveBundleScript(out, query, headOnly);
         } else if ("bundle.css".equals(name)) {
