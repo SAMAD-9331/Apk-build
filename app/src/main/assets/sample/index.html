@@ -21,14 +21,16 @@
 
     <section class="card">
       <h2>2. TSX / JSX (.tsx)</h2>
+      <p class="muted">JSX <code>react/jsx-runtime</code> import karta hai &mdash; wo APK ke andar
+        bundled hai, isliye <strong>internet ki zarurat nahi</strong>.</p>
       <div id="tsx-mount"><p class="muted">loading&hellip;</p></div>
     </section>
 
     <section class="card">
       <h2>3. Vite-style imports</h2>
       <p class="muted">Ye file <code>react</code>, <code>react-dom/client</code>, CSS, JSON aur SVG
-        import karti hai &mdash; sab on-device handle hota hai. React esm.sh se aata hai, to is
-        card ke liye internet chahiye.</p>
+        import karti hai &mdash; sab on-device handle hota hai. React/ReactDOM APK ke andar
+        pre-bundled hain, to <strong>bilkul offline</strong> chalta hai.</p>
       <div id="vite-mount"><p class="muted">loading&hellip;</p></div>
     </section>
 
@@ -39,6 +41,8 @@
         <li><strong>Import project (.zip)</strong> dabao.</li>
         <li><strong>Start</strong> &rarr; <strong>Preview</strong>.</li>
       </ol>
+      <p class="muted">Zip me <code>node_modules</code> ho to poora project esbuild se ek bundle
+        ban jata hai (offline, koi bhi package). Na ho to sirf react family APK se aata hai.</p>
       <p class="muted">Kuch bhi fail ho to page ke neeche laal error box me exact file aur reason
         dikhega &mdash; app ke console me bhi.</p>
     </section>

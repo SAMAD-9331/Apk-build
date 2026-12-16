@@ -32,6 +32,18 @@ public final class ProjectConfig {
     private static final Pattern PATH_ENTRY =
             Pattern.compile("\"([^\"]+)\"\\s*:\\s*\\[\\s*\"([^\"]+)\"");
 
+    private static final Pattern MODULE_SCRIPT =
+            Pattern.compile("<script[^>]*type\\s*=\\s*[\"']module[\"'][^>]*>", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern SRC_ATTR =
+            Pattern.compile("src\\s*=\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
+
+    private static final String[] ENTRY_CANDIDATES = {
+            "/src/main.tsx", "/src/main.ts", "/src/index.tsx", "/src/index.ts",
+            "/src/main.jsx", "/src/main.js", "/src/App.tsx", "/src/App.ts",
+            "/main.tsx", "/main.ts", "/index.tsx", "/index.ts", "/app.tsx", "/main.jsx"
+    };
+
     private static final Pattern VITE_ALIAS =
             Pattern.compile("[\"']([^\"'\\s]+)[\"']\\s*:\\s*(?:path\\.resolve\\([^)]*?[\"']([^\"']+)[\"']\\s*\\)|[\"']([^\"'/][^\"']*)[\"'])");
 
@@ -39,11 +51,27 @@ public final class ProjectConfig {
     }
 
     public static String build(File projectDir) {
+        return build(projectDir, false);
+    }
+
+    /**
+     * @param allowCdn when true, packages that are not available locally may be
+     *                 fetched from esm.sh (needs internet). Off by default so the
+     *                 server works completely offline.
+     */
+    public static String build(File projectDir, boolean allowCdn) {
         JSONObject config = new JSONObject();
         try {
             config.put("deps", readDeps(projectDir));
             config.put("env", readEnv(projectDir));
             config.put("alias", readAliases(projectDir));
+            config.put("cdn", allowCdn);
+            boolean nodeModules = new File(projectDir, "node_modules").isDirectory();
+            config.put("hasNodeModules", nodeModules);
+            String entry = detectEntry(projectDir);
+            if (entry != null) {
+                config.put("entry", entry);
+            }
             // org.json escapes '/' as '\/', which is valid JSON but noisy in logs;
             // both forms parse to the same string.
             String json = config.toString().replace("\\/", "/");
@@ -53,6 +81,52 @@ public final class ProjectConfig {
             Log.w(TAG, "config build failed: " + e);
             return "{}";
         }
+    }
+
+    // ------------------------------------------------------------ entry file
+
+    /**
+     * Finds the module script the project boots from: index.html first, then the
+     * usual Vite entry points. Used for bundle mode (node_modules present).
+     */
+    public static String detectEntry(File projectDir) {
+        String html = readText(new File(projectDir, "index.html"));
+        if (html != null) {
+            Matcher scripts = MODULE_SCRIPT.matcher(html);
+            while (scripts.find()) {
+                Matcher src = SRC_ATTR.matcher(scripts.group());
+                if (!src.find()) {
+                    continue;
+                }
+                String candidate = src.group(1);
+                if (candidate.startsWith("http") || candidate.startsWith("//")) {
+                    continue;
+                }
+                String normalized = candidate.startsWith("/") ? candidate : "/" + candidate;
+                if (fileExists(projectDir, normalized)) {
+                    return normalized;
+                }
+            }
+        }
+        for (String candidate : ENTRY_CANDIDATES) {
+            if (fileExists(projectDir, candidate)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static boolean fileExists(File projectDir, String requestPath) {
+        File file = new File(projectDir, requestPath);
+        if (file.isFile()) {
+            return true;
+        }
+        for (String ext : new String[]{".tsx", ".ts", ".jsx", ".js", ".mjs", ".cjs"}) {
+            if (new File(projectDir, requestPath + ext).isFile()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ------------------------------------------------------------- deps

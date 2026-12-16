@@ -1,0 +1,15 @@
+{
+  "name": "vendor-build",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Pre-bundles React/ReactDOM as offline ESM modules shipped inside the APK",
+  "scripts": {
+    "build": "node build-vendor.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

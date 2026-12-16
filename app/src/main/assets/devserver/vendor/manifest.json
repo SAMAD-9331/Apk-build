@@ -1,0 +1,22 @@
+{
+  "react.js": {
+    "bytes": 8376,
+    "exports": 36
+  },
+  "react-dom.js": {
+    "bytes": 135073,
+    "exports": 12
+  },
+  "react-dom-client.js": {
+    "bytes": 1004,
+    "exports": 2
+  },
+  "jsx-runtime.js": {
+    "bytes": 1538,
+    "exports": 3
+  },
+  "jsx-dev-runtime.js": {
+    "bytes": 746,
+    "exports": 2
+  }
+}

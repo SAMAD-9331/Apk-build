@@ -31,6 +31,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
 
 /**
  * The on-device development server.
@@ -110,8 +111,21 @@ public class LocalServer {
     private final AssetManager assets;
     private final ExecutorService pool = Executors.newCachedThreadPool();
 
+    private static final Pattern MODULE_SCRIPT_TAG = Pattern.compile(
+            "<script[^>]*type\\s*=\\s*[\"']module[\"'][^>]*>\\s*</script>",
+            Pattern.CASE_INSENSITIVE);
+
+    private static final long BUNDLE_TTL_MS = 5000L;
+
     private volatile String configJson;
     private volatile String rootPath;
+    private volatile boolean bundleMode;
+    private volatile String bundleEntry;
+    private volatile String bundleJs;
+    private volatile String bundleCss = "";
+    private volatile long bundleStamp;
+    private volatile String bundleError;
+    private volatile boolean bundleLogged;
     private ServerSocket serverSocket;
     private volatile boolean running;
     private Listener listener;
@@ -129,9 +143,30 @@ public class LocalServer {
     }
 
     public void setConfig(String config) {
-        if (config != null && !config.isEmpty()) {
-            this.configJson = config;
+        if (config == null || config.isEmpty()) {
+            return;
         }
+        this.configJson = config;
+        try {
+            JSONObject json = new JSONObject(config);
+            boolean nodeModules = json.optBoolean("hasNodeModules", false);
+            String entry = json.optString("entry", "");
+            this.bundleMode = nodeModules && !entry.isEmpty();
+            this.bundleEntry = entry.isEmpty() ? null : entry;
+        } catch (Exception e) {
+            this.bundleMode = false;
+            this.bundleEntry = null;
+        }
+        // project changed -> rebuild the bundle on the next request
+        this.bundleJs = null;
+        this.bundleCss = "";
+        this.bundleStamp = 0L;
+        this.bundleError = null;
+        this.bundleLogged = false;
+    }
+
+    public boolean isBundleMode() {
+        return bundleMode;
     }
 
     public int getPort() {
@@ -359,9 +394,40 @@ public class LocalServer {
                     "export default " + JSONObject.quote("/__raw?p=" + encode(p)) + ";\n", headOnly);
         } else if ("raw.js".equals(name)) {
             serveText(out, "application/javascript; charset=utf-8", rawModule(param(query, "p")), headOnly);
+        } else if (name.startsWith("vendor/")) {
+            String file = name.substring("vendor/".length());
+            if (file.matches("[A-Za-z0-9._-]+\\.js")) {
+                serveAsset(out, "devserver/vendor/" + file, "application/javascript; charset=utf-8", headOnly);
+            } else {
+                writeText(out, 404, "Not Found", "unknown vendor file", headOnly);
+            }
+        } else if ("missing.js".equals(name)) {
+            String spec = param(query, "spec");
+            serveText(out, "application/javascript; charset=utf-8",
+                    errorModule("import \"" + (spec == null ? "?" : spec) + "\"",
+                            "Ye package app ke andar nahi hai (offline mode).\n\n"
+                                    + "Do options:\n"
+                                    + "  1. Apne zip me node_modules folder daal do -> bundle mode offline chalega\n"
+                                    + "  2. App me \"Allow CDN (internet)\" on karo -> esm.sh se aayega"),
+                    headOnly);
+        } else if ("bundle.js".equals(name)) {
+            serveBundleScript(out, query, headOnly);
+        } else if ("bundle.css".equals(name)) {
+            if (bundleCss == null || bundleCss.isEmpty()) {
+                if (bundleJs == null) {
+                    buildBundle();
+                }
+            }
+            serveText(out, "text/css; charset=utf-8", bundleCss == null ? "" : bundleCss, headOnly);
         } else if ("config".equals(name)) {
             if (query != null && query.contains("reload")) {
-                configJson = ProjectConfig.build(root);
+                boolean cdn = false;
+                try {
+                    cdn = new JSONObject(configJson).optBoolean("cdn", false);
+                } catch (Exception ignored) {
+                    cdn = false;
+                }
+                setConfig(ProjectConfig.build(root, cdn));
                 log("config reloaded: " + configJson);
             }
             serveText(out, "application/json; charset=utf-8", configJson, headOnly);
@@ -377,6 +443,11 @@ public class LocalServer {
         JSONObject json = new JSONObject();
         try {
             json.put("engine", transpiler == null ? "none" : transpiler.getState());
+            json.put("mode", bundleMode ? "bundle" : "transform");
+            json.put("entry", bundleEntry == null ? "" : bundleEntry);
+            if (bundleError != null) {
+                json.put("bundleError", bundleError);
+            }
             json.put("config", configJson);
             json.put("root", root.getAbsolutePath());
         } catch (Exception ignored) {
@@ -506,6 +577,9 @@ public class LocalServer {
         String contentType = contentTypeFor(name);
         if (contentType.startsWith("text/html")) {
             String text = new String(body, StandardCharsets.UTF_8);
+            if (bundleMode) {
+                text = rewriteHtmlForBundle(text);
+            }
             body = injectOverlay(text).getBytes(StandardCharsets.UTF_8);
         }
         writeBytes(out, 200, "OK", contentType, body, headOnly);
@@ -658,6 +732,100 @@ public class LocalServer {
             }
         }
         return null;
+    }
+
+    // -------------------------------------------------------------- bundling
+
+    private void serveBundleScript(OutputStream out, String query, boolean headOnly) throws IOException {
+        boolean rebuild = query != null && query.contains("rebuild");
+        long now = System.currentTimeMillis();
+        String js = bundleJs;
+        if (js == null || rebuild || now - bundleStamp > BUNDLE_TTL_MS) {
+            js = buildBundle();
+        }
+        if (js == null) {
+            String reason = bundleError == null ? "bundle mode off" : bundleError;
+            serveText(out, "application/javascript; charset=utf-8",
+                    errorModule(bundleEntry == null ? "/" : bundleEntry, reason), headOnly);
+            return;
+        }
+        serveText(out, "application/javascript; charset=utf-8", js, headOnly);
+    }
+
+    private String buildBundle() {
+        bundleStamp = System.currentTimeMillis();
+        if (!bundleMode || bundleEntry == null) {
+            bundleError = "Bundle mode off: project me node_modules folder nahi mila.";
+            return null;
+        }
+        if (transpiler == null) {
+            bundleError = "Transpiler available nahi hai.";
+            return null;
+        }
+        if (!bundleLogged) {
+            bundleLogged = true;
+            log("bundling " + bundleEntry + " (offline, node_modules) ...");
+        }
+        long started = System.currentTimeMillis();
+        Transpiler.Result result = transpiler.bundle(bundleEntry, configJson);
+        if (result == null || result.unavailable()) {
+            bundleError = "Transpiler engine ready nahi hai.";
+            return null;
+        }
+        if (result.failed()) {
+            bundleError = result.error;
+            log("bundle failed: " + result.error);
+            return null;
+        }
+        try {
+            JSONObject json = new JSONObject(result.code);
+            String js = json.optString("js", "");
+            String css = json.optString("css", "");
+            org.json.JSONArray errors = json.optJSONArray("errors");
+            if (errors != null && errors.length() > 0) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < errors.length(); i++) {
+                    if (sb.length() > 0) {
+                        sb.append('\n');
+                    }
+                    sb.append(errors.optString(i));
+                }
+                bundleError = "Build errors:\n" + sb;
+                log("bundle errors: " + sb);
+                return null;
+            }
+            if (js.isEmpty()) {
+                bundleError = "Bundle khali nikla (entry: " + bundleEntry + ")";
+                return null;
+            }
+            bundleError = null;
+            bundleJs = js;
+            bundleCss = css;
+            log("bundle ready (" + js.length() + " bytes js, " + css.length() + " bytes css, "
+                    + (System.currentTimeMillis() - started) + " ms)");
+            return js;
+        } catch (Exception e) {
+            bundleError = "Bundle parse failed: " + e;
+            return null;
+        }
+    }
+
+    private String rewriteHtmlForBundle(String html) {
+        String stripped = MODULE_SCRIPT_TAG.matcher(html).replaceAll("");
+        String injection = "<link rel=\"stylesheet\" href=\"/__devserver/bundle.css\">\n"
+                + "<script type=\"module\" src=\"/__devserver/bundle.js\"></script>\n";
+        int head = indexOfIgnoreCase(stripped, "</head>");
+        if (head >= 0) {
+            return stripped.substring(0, head) + injection + stripped.substring(head);
+        }
+        int body = indexOfIgnoreCase(stripped, "<body");
+        if (body >= 0) {
+            int close = stripped.indexOf('>', body);
+            if (close > 0) {
+                return stripped.substring(0, close + 1) + "\n" + injection + stripped.substring(close + 1);
+            }
+        }
+        return injection + stripped;
     }
 
     // ------------------------------------------------------------ responses

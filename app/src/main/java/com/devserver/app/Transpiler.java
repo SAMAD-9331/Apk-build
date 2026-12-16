@@ -24,6 +24,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * LocalServer, so the page can fetch() esbuild.wasm (WASM streaming does not
  * work from a file:// page). The heavy lifting is done by esbuild.wasm; if the
  * device WebView cannot run it we fall back to typescript.js.
+ *
+ * Two entry points:
+ *   transpile() - one file (transform mode)
+ *   bundle()    - whole project from an entry point (bundle mode, offline)
  */
 public class Transpiler {
 
@@ -31,9 +35,9 @@ public class Transpiler {
         void onLog(String line);
     }
 
-    /** Result of one transform request. */
+    /** Result of one transform / bundle request. */
     public static final class Result {
-        /** transpiled JavaScript, or null when the engine is not available */
+        /** output, or null when the engine is not available */
         public final String code;
         /** error message, or null on success */
         public final String error;
@@ -54,7 +58,8 @@ public class Transpiler {
 
     private static final String TAG = "Transpiler";
     private static final long READY_TIMEOUT_MS = 25000L;
-    private static final long RESULT_TIMEOUT_MS = 45000L;
+    private static final long TRANSFORM_TIMEOUT_MS = 45000L;
+    private static final long BUNDLE_TIMEOUT_MS = 120000L;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<Integer, Pending> pending = new ConcurrentHashMap<Integer, Pending>();
@@ -162,14 +167,11 @@ public class Transpiler {
 
     /**
      * @param code    source file contents
-     * @param path    request path of the file, e.g. /src/main.tsx (used for resolving imports)
+     * @param path    request path of the file, e.g. /src/main.tsx
      * @param cfgJson project config JSON from {@link ProjectConfig}
      */
     public Result transpile(String code, String path, String cfgJson) {
-        if (code == null) {
-            return new Result(null, null);
-        }
-        if (broken || webView == null) {
+        if (code == null || broken || webView == null) {
             return new Result(null, null);
         }
 
@@ -179,6 +181,41 @@ public class Transpiler {
             return new Result(hit, null);
         }
 
+        Result result = invoke(
+                "window.__tp && window.__tp(",
+                ","
+                        + JSONObject.quote(code) + ","
+                        + JSONObject.quote(path == null ? "/index.tsx" : path) + ","
+                        + JSONObject.quote(cfgJson == null ? "{}" : cfgJson) + ");",
+                TRANSFORM_TIMEOUT_MS);
+
+        if (result.code != null && !result.failed()) {
+            if (cache.size() > 200) {
+                cache.clear();
+            }
+            cache.put(key, result.code);
+        }
+        return result;
+    }
+
+    /**
+     * Bundles the whole project starting at {@code entry} (bundle mode).
+     * The returned JSON looks like {@code {"js":"..","css":"..","errors":[".."]}}.
+     */
+    public Result bundle(String entry, String cfgJson) {
+        if (broken || webView == null) {
+            return new Result(null, null);
+        }
+        return invoke("window.__bp && window.__bp(",
+                ","
+                        + JSONObject.quote(entry) + ","
+                        + JSONObject.quote(cfgJson == null ? "{}" : cfgJson) + ");",
+                BUNDLE_TIMEOUT_MS);
+    }
+
+    // ------------------------------------------------------------- plumbing
+
+    private Result invoke(String callPrefix, String callSuffix, long timeoutMs) {
         long deadline = System.currentTimeMillis() + READY_TIMEOUT_MS;
         while (!ready && !broken && System.currentTimeMillis() < deadline) {
             try {
@@ -193,13 +230,10 @@ public class Transpiler {
         }
 
         int id = nextId.incrementAndGet();
-        Pending job = new Pending();
+        final Pending job = new Pending();
         pending.put(id, job);
 
-        final String script = "window.__tp && window.__tp(" + id + ","
-                + JSONObject.quote(code) + ","
-                + JSONObject.quote(path == null ? "/index.tsx" : path) + ","
-                + JSONObject.quote(cfgJson == null ? "{}" : cfgJson) + ");";
+        final String script = callPrefix + id + callSuffix;
         main.post(new Runnable() {
             @Override
             public void run() {
@@ -216,7 +250,7 @@ public class Transpiler {
         });
 
         try {
-            job.latch.await(RESULT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            job.latch.await(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -231,10 +265,6 @@ public class Transpiler {
         if (job.code.trim().isEmpty()) {
             return new Result(null, "transpiler returned empty output");
         }
-        if (cache.size() > 200) {
-            cache.clear();
-        }
-        cache.put(key, job.code);
         return new Result(job.code, null);
     }
 

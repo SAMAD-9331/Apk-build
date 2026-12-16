@@ -5,9 +5,10 @@
   "version": "1.0.0",
   "description": "Node tests for the on-device bundler logic (app/src/main/assets/devserver/bundler.js)",
   "scripts": {
-    "test": "node test.mjs"
+    "test": "node test.mjs && node bundle-test.mjs"
   },
   "devDependencies": {
-    "esbuild": "0.24.2"
+    "esbuild": "0.24.2",
+    "react": "18.3.1"
   }
 }

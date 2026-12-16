@@ -27,6 +27,8 @@ app/src/main/assets/devserver/esbuild.js
 app/src/main/assets/devserver/esbuild.wasm
 app/src/main/assets/devserver/ESBUILD-LICENSE.md
 
-# Node test harness
+# Node build/test tooling
+tools/vendor/node_modules/
+
 tools/bundler-test/node_modules/
 tools/bundler-test/package-lock.json

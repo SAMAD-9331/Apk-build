@@ -10,6 +10,8 @@ import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -41,6 +43,9 @@ public class MainActivity extends Activity {
     private TextView logView;
     private EditText portView;
     private FrameLayout rootLayout;
+    private CheckBox cdnBox;
+    private static final String PREFS = "devserver";
+    private static final String PREF_CDN = "allow_cdn";
 
     private LocalServer server;
     private Transpiler transpiler;
@@ -147,6 +152,24 @@ public class MainActivity extends Activity {
         portLp.weight = 1f;
         portRow.addView(portView, portLp);
         col.addView(portRow, lp(WRAP_CONTENT, 0f));
+
+        cdnBox = new CheckBox(this);
+        cdnBox.setText("Allow CDN (internet) for missing packages");
+        cdnBox.setChecked(isCdnAllowed());
+        cdnBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton button, boolean checked) {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_CDN, checked).apply();
+                log(checked
+                        ? "CDN on: jo package local nahi mila wo esm.sh se aayega."
+                        : "Offline mode: sirf local node_modules + app ke andar ke modules.");
+                if (server != null) {
+                    server.setConfig(ProjectConfig.build(wwwDir, checked));
+                }
+                refreshStatus();
+            }
+        });
+        col.addView(cdnBox, lp(WRAP_CONTENT, 0f));
 
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
@@ -274,12 +297,18 @@ public class MainActivity extends Activity {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
+    private boolean isCdnAllowed() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_CDN, false);
+    }
+
     private void refreshStatus() {
         countFiles();
         boolean running = server != null && server.isRunning();
         String state = running ? "RUNNING on port " + server.getPort() : "STOPPED";
+        String mode = running && server.isBundleMode() ? "bundle (node_modules)" : "transform";
         statusView.setText(state
                 + "\nproject files: " + fileCount
+                + "\nmode: " + mode + "  |  cdn: " + (isCdnAllowed() ? "on" : "off")
                 + "\nengine: " + transpiler.getState()
                 + "\n" + wwwDir.getAbsolutePath());
     }
@@ -303,7 +332,7 @@ public class MainActivity extends Activity {
             return;
         }
 
-        String config = ProjectConfig.build(wwwDir);
+        String config = ProjectConfig.build(wwwDir, isCdnAllowed());
         LocalServer s = new LocalServer(wwwDir, port, transpiler, getAssets(), config);
         s.setListener(new LocalServer.Listener() {
             @Override
@@ -404,7 +433,7 @@ public class MainActivity extends Activity {
                             refreshStatus();
                             log("Imported " + count + " files.");
                             if (server != null) {
-                                server.setConfig(ProjectConfig.build(wwwDir));
+                                server.setConfig(ProjectConfig.build(wwwDir, isCdnAllowed()));
                                 log("Project config reloaded.");
                             }
                             toast("Project loaded (" + count + " files)");
@@ -428,7 +457,7 @@ public class MainActivity extends Activity {
     private void runSelfTest() {
         log("--- self test ---");
         log("engine: " + transpiler.getState());
-        final String cfg = ProjectConfig.build(wwwDir);
+        final String cfg = ProjectConfig.build(wwwDir, isCdnAllowed());
         log("config: " + (cfg.length() > 240 ? cfg.substring(0, 240) + "..." : cfg));
         final String sample = "const count: number = 41;\n"
                 + "export default <div className=\"x\">{count + 1}</div>;\n";

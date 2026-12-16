@@ -107,9 +107,9 @@ check_absent "types stripped from main.ts" "$BASE/main.ts" "interface BuildInfo"
 check_absent "annotations stripped from main.ts" "$BASE/main.ts" "private items: BuildInfo"
 
 echo "== TSX / Vite-style imports =="
-check "tsx -> esm.sh jsx runtime" "$BASE/hello.tsx" "esm.sh/react"
-check "react import -> esm.sh (versioned)" "$BASE/vite-style.tsx" "esm.sh/react@18"
-check "react-dom/client -> esm.sh" "$BASE/vite-style.tsx" "esm.sh/react-dom@18/client"
+check "tsx -> vendored jsx runtime" "$BASE/hello.tsx" "/__devserver/vendor/jsx-runtime.js"
+check "react -> vendored module (offline)" "$BASE/vite-style.tsx" "/__devserver/vendor/react.js"
+check "react-dom/client -> vendored module" "$BASE/vite-style.tsx" "/__devserver/vendor/react-dom-client.js"
 check "css import module" "$BASE/vite-style.tsx" "css.js?p=%2Fstyle.css"
 check "json import module" "$BASE/vite-style.tsx" "json.js?p=%2Fdata.json"
 check "svg import module" "$BASE/vite-style.tsx" "asset.js?p=%2Flogo.svg"
@@ -129,12 +129,70 @@ else
   fail "typescript fallback asset missing (content-length: ${ts_len:-none})"
 fi
 
+echo "== offline guarantees =="
+for asset in /vite-style.tsx /hello.tsx /main.ts; do
+  check_absent "no esm.sh in $asset" "$BASE$asset" "esm.sh"
+done
+vd_len=$(curl -s -m 30 -I "$BASE/__devserver/vendor/react-dom.js" | tr -d '\r' | awk 'tolower($1)=="content-length:"{print $2}')
+if [ "${vd_len:-0}" -gt 100000 ]; then
+  pass "vendored react-dom served ($vd_len bytes)"
+else
+  fail "vendored react-dom missing (content-length: ${vd_len:-none})"
+fi
+check "health shows transform mode" "$BASE/__devserver/health" '"mode":"transform"'
+
 echo "== wasm size =="
 wasm=$(curl -s -m 60 -o /dev/null -w '%{size_download}' "$BASE/__devserver/esbuild.wasm" 2>/dev/null || echo 0)
 if [ "${wasm:-0}" -gt 1000000 ]; then
   pass "esbuild.wasm served ($wasm bytes)"
 else
   fail "esbuild.wasm too small ($wasm bytes)"
+fi
+
+echo "== offline bundle mode (node_modules from the project) =="
+push_tree() { # local_dir
+  local src=$1
+  ( cd "$src" && find . -type f | while IFS= read -r f; do
+      dir=$(dirname "$f")
+      adb shell run-as "$PKG" mkdir -p "files/www/$dir" >/dev/null 2>&1
+      base64 -w0 "$f" | adb shell run-as "$PKG" sh -c "base64 -d > files/www/$f" || true
+    done )
+}
+adb shell run-as "$PKG" rm -rf files/www || true
+push_tree tools/smoke/bundle-project
+curl -s -m 20 "$BASE/__devserver/config?reload=1" > /dev/null || true
+check "health shows bundle mode" "$BASE/__devserver/health" '"mode":"bundle"'
+check "health detected the entry" "$BASE/__devserver/health" '/src/main.tsx'
+check "index.html rewritten to the bundle" "$BASE/" "/__devserver/bundle.js"
+
+bundle_body=$(curl -s -m 180 "$BASE/__devserver/bundle.js" 2>/dev/null || true)
+bundle_size=${#bundle_body}
+if [ "$bundle_size" -gt 2000 ]; then
+  pass "bundle.js produced ($bundle_size bytes)"
+else
+  fail "bundle.js too small ($bundle_size bytes)"
+  printf '%s\n' "$bundle_body" | head -c 1500
+fi
+if printf '%s' "$bundle_body" | grep -q "MARKER_FROM_NODE_MODULES"; then
+  pass "node_modules code is inside the bundle"
+else
+  fail "node_modules code missing from the bundle"
+fi
+if printf '%s' "$bundle_body" | grep -q "/__devserver/vendor/react-dom-client.js"; then
+  pass "react-dom served from the app (offline)"
+else
+  fail "react-dom not taken from the app vendor bundle"
+fi
+if printf '%s' "$bundle_body" | grep -q "esm.sh"; then
+  fail "offline bundle points at esm.sh"
+else
+  pass "offline bundle has no CDN url"
+fi
+css_body=$(curl -s -m 60 "$BASE/__devserver/bundle.css" 2>/dev/null || true)
+if printf '%s' "$css_body" | grep -q "\.app"; then
+  pass "css extracted to bundle.css"
+else
+  fail "bundle.css missing the project styles"
 fi
 
 echo "== app still alive =="

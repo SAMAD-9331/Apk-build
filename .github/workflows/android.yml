@@ -28,9 +28,19 @@ jobs:
       - name: Install test deps
         working-directory: tools/bundler-test
         run: npm install --no-audit --no-fund
-      - name: Run bundler tests
+      - name: Run bundler tests (transform + bundle modes)
         working-directory: tools/bundler-test
         run: npm test
+
+      - name: Vendor bundles are reproducible
+        working-directory: tools/vendor
+        run: |
+          npm install --no-audit --no-fund
+          node build-vendor.mjs
+          git diff --exit-code ../../app/src/main/assets/devserver/vendor || {
+            echo "committed vendor bundles are stale - run tools/vendor/build-vendor.mjs"
+            exit 1
+          }
 
   build:
     name: Assemble debug APK
@@ -112,6 +122,10 @@ jobs:
             assets/devserver/bundler.js \
             assets/devserver/esbuild.js \
             assets/devserver/esbuild.wasm \
+            assets/devserver/vendor/react.js \
+            assets/devserver/vendor/react-dom.js \
+            assets/devserver/vendor/react-dom-client.js \
+            assets/devserver/vendor/jsx-runtime.js \
             assets/ts/typescript.js \
             assets/sample/index.html \
             assets/sample/main.ts \
@@ -141,7 +155,9 @@ jobs:
 
             **Direct download:** `server.apk`
 
-            Bundler: esbuild.wasm (TS/TSX -> ESM, npm imports via esm.sh) + typescript.js fallback.
+            **Works offline**: react/react-dom are pre-bundled inside the APK, and if the
+            zip contains node_modules the whole project is bundled with esbuild.wasm - no
+            internet needed. esm.sh is only used if you tick "Allow CDN" in the app.
 
             Install: download -> allow install from this source -> open -> import a .zip project -> Start -> Preview.
           files: dist/server.apk

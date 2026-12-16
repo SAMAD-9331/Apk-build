@@ -43,8 +43,11 @@ bundler.setEngine({
 const cfg = {
   deps: { react: '^18.2.0', 'react-dom': '^18.2.0', 'lucide-react': '^0.400.0' },
   alias: [['@', '/src']],
-  env: { VITE_APP_TITLE: 'Dev Server Demo' }
+  env: { VITE_APP_TITLE: 'Dev Server Demo' },
+  cdn: false // offline: react comes from the bundles shipped inside the APK
 };
+
+const cdnCfg = { ...cfg, cdn: true };
 
 const mainTsx = `
 import React from 'react';
@@ -66,10 +69,11 @@ createRoot(root).render(<App title={title} logo={logo} icon={<Camera />} raw={ra
 
 console.log('\n[1] Vite + React + TS entry (.tsx)');
 const outMain = await bundler.transformCode(mainTsx, '/src/main.tsx', cfg);
-includes(outMain, 'https://esm.sh/react@18"', 'react -> esm.sh with major version');
-includes(outMain, 'https://esm.sh/react-dom@18/client', 'react-dom/client -> esm.sh');
-includes(outMain, 'https://esm.sh/react@18/jsx-runtime', 'automatic JSX runtime -> esm.sh');
-includes(outMain, 'https://esm.sh/lucide-react@0', 'third party dep version from package.json');
+includes(outMain, '/__devserver/vendor/react.js', 'react -> vendored module (offline)');
+includes(outMain, '/__devserver/vendor/react-dom-client.js', 'react-dom/client -> vendored module');
+includes(outMain, '/__devserver/vendor/jsx-runtime.js', 'automatic JSX runtime -> vendored module');
+includes(outMain, '/__devserver/missing.js?spec=lucide-react', 'package not shipped -> clear offline error');
+excludes(outMain, 'esm.sh', 'offline output never points at esm.sh');
 includes(outMain, '/__devserver/css.js?p=%2Fsrc%2Findex.css', 'css import -> css.js module');
 includes(outMain, '/__devserver/json.js?p=%2Fsrc%2Fdata.json', 'json import -> json.js module');
 includes(outMain, '/__devserver/asset.js?p=%2Fsrc%2Flogo.svg', 'svg import -> asset.js module');
@@ -80,6 +84,12 @@ ok(/from ["']\.\/App["']/.test(outMain), 'relative import kept as-is');
 includes(outMain, 'VITE_APP_TITLE', 'env vars inlined');
 excludes(outMain, 'process.env.NODE_ENV', 'process.env.NODE_ENV replaced');
 excludes(outMain, ': string', 'types are stripped');
+
+console.log('\n[1b] CDN mode still works when explicitly enabled');
+const outCdn = await bundler.transformCode(mainTsx, '/src/main.tsx', cdnCfg);
+includes(outCdn, 'https://esm.sh/react@18', 'cdn mode: react -> esm.sh');
+includes(outCdn, 'https://esm.sh/react-dom@18/client', 'cdn mode: react-dom/client -> esm.sh');
+includes(outCdn, 'https://esm.sh/lucide-react@0', 'cdn mode: third party version from package.json');
 
 console.log('\n[2] Output parses as valid ES module');
 await esbuild.transform(outMain, { loader: 'js', format: 'esm' });
@@ -101,7 +111,7 @@ export default function App({ title, logo, icon, raw }: Props) {
 }
 `;
 const outApp = await bundler.transformCode(appTsx, '/src/App.tsx', cfg);
-includes(outApp, 'https://esm.sh/react@18/jsx-runtime', 'App.tsx gets jsx runtime import');
+includes(outApp, '/__devserver/vendor/jsx-runtime.js', 'App.tsx gets the vendored jsx runtime');
 await esbuild.transform(outApp, { loader: 'js', format: 'esm' });
 ok(true, 'App.tsx output parses');
 
@@ -125,16 +135,16 @@ import { clsx } from 'clsx';
 export const Chip = ({ label }) => <span className={clsx('chip')}>{label}</span>;
 `;
 const outJs = await bundler.transformCode(jsFile, '/src/Chip.js', cfg);
-includes(outJs, 'https://esm.sh/clsx', 'js file bare import rewritten');
+includes(outJs, '/__devserver/missing.js?spec=clsx', 'unknown package -> offline error module');
 includes(outJs, 'jsx-runtime', 'jsx allowed in .js');
 await esbuild.transform(outJs, { loader: 'js', format: 'esm' });
 ok(true, 'Chip.js output parses');
 
 console.log('\n[6] resolveSpec edge cases');
 const specs = [
-  ['react', 'https://esm.sh/react@18'],
-  ['react-dom', 'https://esm.sh/react-dom@18'],
-  ['@tanstack/react-query', 'https://esm.sh/@tanstack/react-query'],
+  ['react', '/__devserver/vendor/react.js'],
+  ['react-dom', '/__devserver/vendor/react-dom.js'],
+  ['@tanstack/react-query', '/__devserver/missing.js?spec=%40tanstack%2Freact-query'],
   ['./styles/app.css', '/__devserver/css.js?p=%2Fsrc%2Fstyles%2Fapp.css'],
   ['../assets/pic.png?url', '/__devserver/asset.js?p=%2Fassets%2Fpic.png'],
   ['https://cdn.example.com/x.js', null],

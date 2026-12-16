@@ -1,17 +1,22 @@
 // bundler.js
 // ---------------------------------------------------------------------------
 // Runs inside the app's hidden WebView. The page itself is served by the app's
-// own HTTP server (http://127.0.0.1:PORT/__devserver/bundler.html) so that
-// fetch() / WASM streaming work with a normal http origin.
+// own HTTP server (http://127.0.0.1:PORT/__devserver/bundler.html) so fetch()
+// and WASM streaming work with a normal http origin.
 //
-// Job: turn one .ts / .tsx / .jsx / .js file into browser-ready ES module code.
-//   1. transform   -> esbuild.wasm (fast, real JSX support)
-//                     fallback: typescript.js if the device WebView has no WASM
-//   2. import fixes -> bare specifiers go to esm.sh, css/json/assets become
-//                     tiny JS modules, import.meta.env becomes a real object
+// Two modes:
 //
-// The pure functions (resolveSpec / rewriteImports / transformCode) are also
-// imported by the Node test in tools/bundler-test, so keep them browser-free.
+//   transform mode (default, no node_modules in the project)
+//     one request per file: ts/tsx/jsx/js -> browser ESM
+//     bare imports -> bundled vendor modules shipped in the APK (react family)
+//                    or esm.sh when the user explicitly enables the CDN
+//                    or a clear "not available offline" module
+//
+//   bundle mode (when the project has node_modules)
+//     esbuild.build() the entry point once, resolving every import from the
+//     project folder -> single bundle.js (+ css). Fully offline, any package.
+//
+// The pure functions are shared with the node tests in tools/bundler-test.
 // ---------------------------------------------------------------------------
 
 var ASSET_EXT = [
@@ -22,7 +27,20 @@ var ASSET_EXT = [
 
 var STYLE_EXT = ['.css', '.scss', '.sass', '.less', '.styl'];
 
-var engine = null; // { name, transform(code, fileName, cfg) -> Promise<string> }
+// Pre-bundled inside the APK (tools/vendor/build-vendor.mjs) -> works offline.
+var VENDOR = {
+  'react': '/__devserver/vendor/react.js',
+  'react-dom': '/__devserver/vendor/react-dom.js',
+  'react-dom/client': '/__devserver/vendor/react-dom-client.js',
+  'react/jsx-runtime': '/__devserver/vendor/jsx-runtime.js',
+  'react/jsx-dev-runtime': '/__devserver/vendor/jsx-dev-runtime.js'
+};
+
+// '' first: an import can already carry its extension (./cjs/x.production.min.js)
+var RESOLVE_EXTS = ['', '.tsx', '.ts', '.jsx', '.js', '.mjs', '.cjs', '.json', '.css'];
+var INDEX_EXTS = ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.cjs', '.json'];
+
+var engine = null; // { name, transform(code,file,cfg), build(options) }
 
 export function setEngine(next) {
   engine = next;
@@ -58,8 +76,8 @@ function dirOf(path) {
 }
 
 export function normalizePath(path) {
-  var absolute = path.charAt(0) === '/';
-  var segments = path.split('/');
+  var absolute = String(path).charAt(0) === '/';
+  var segments = String(path).split('/');
   var out = [];
   for (var i = 0; i < segments.length; i++) {
     var seg = segments[i];
@@ -71,6 +89,12 @@ export function normalizePath(path) {
     out.push(seg);
   }
   return (absolute ? '/' : '') + out.join('/');
+}
+
+function joinPath(base, relative) {
+  if (!relative) return normalizePath(base);
+  if (relative.charAt(0) === '/') return normalizePath(relative);
+  return normalizePath(base + '/' + relative);
 }
 
 function majorOf(range) {
@@ -112,7 +136,12 @@ function aliasTarget(path, cfg) {
   return null;
 }
 
+function missingModuleUrl(spec) {
+  return '/__devserver/missing.js?spec=' + encodeURIComponent(spec);
+}
+
 /**
+ * Bare specifier resolution for transform mode (no bundling).
  * @return rewritten specifier, or null to keep the original one.
  */
 export function resolveSpec(spec, fileName, cfg) {
@@ -133,8 +162,12 @@ export function resolveSpec(spec, fileName, cfg) {
     var aliased = aliasTarget(path, cfg);
     if (aliased) {
       absolutePath = normalizePath(aliased);
+    } else if ((cfg && cfg.cdn) === true) {
+      return cdnUrl(path, cfg); // explicitly opted in to the CDN
+    } else if (VENDOR[path]) {
+      return VENDOR[path]; // bundled inside the app -> offline
     } else {
-      return cdnUrl(path, cfg); // bare specifier -> CDN
+      return missingModuleUrl(path);
     }
   }
 
@@ -200,10 +233,330 @@ export function loaderFor(fileName) {
   return 'jsx'; // .js / .jsx / .mjs: permissive, JSX allowed
 }
 
+function loaderForBundle(fileName) {
+  var name = String(fileName || '').toLowerCase();
+  if (/\.tsx$/.test(name)) return 'tsx';
+  if (/\.ts$/.test(name) || /\.mts$/.test(name) || /\.cts$/.test(name)) return 'ts';
+  if (/\.jsx$/.test(name)) return 'jsx';
+  if (/\.css$/.test(name)) return 'css';
+  if (/\.json$/.test(name)) return 'json';
+  if (/\.txt$/.test(name) || /\.md$/.test(name)) return 'text';
+  return 'js';
+}
+
+function defineFor(cfg) {
+  return {
+    'import.meta.env': JSON.stringify(envObject(cfg)),
+    'process.env.NODE_ENV': '"development"'
+  };
+}
+
 export async function transformCode(code, fileName, cfg) {
   if (!engine) throw new Error('bundler engine not ready');
   var js = await engine.transform(code, fileName, cfg);
   return rewriteImports(js, fileName, cfg);
+}
+
+// ------------------------------------------------------------ bundle mode
+
+/**
+ * File system access used by the bundler. Abstracted so the same code runs in
+ * the WebView (http) and in node (tests).
+ *   readText(path)  -> Promise<string|null>
+ *   readBytes(path) -> Promise<Uint8Array|null>
+ */
+export function httpIO(origin) {
+  var base = origin || '';
+  function get(path) {
+    return fetch(base + '/__raw?p=' + encodeURIComponent(path), { cache: 'no-store' });
+  }
+  return {
+    readText: async function (path) {
+      var response = await get(path);
+      if (!response.ok) return null;
+      return response.text();
+    },
+    readBytes: async function (path) {
+      var response = await get(path);
+      if (!response.ok) return null;
+      return new Uint8Array(await response.arrayBuffer());
+    }
+  };
+}
+
+async function probeFile(base, io) {
+  for (var i = 0; i < RESOLVE_EXTS.length; i++) {
+    var candidate = base + RESOLVE_EXTS[i];
+    var text = await io.readText(candidate);
+    if (text != null) return candidate;
+  }
+  return null;
+}
+
+async function probeIndex(dir, io) {
+  for (var i = 0; i < INDEX_EXTS.length; i++) {
+    var candidate = dir + '/index' + INDEX_EXTS[i];
+    var text = await io.readText(candidate);
+    if (text != null) return candidate;
+  }
+  return null;
+}
+
+async function probeFileOrDir(base, io) {
+  var file = await probeFile(base, io);
+  if (file) return file;
+  return probeIndex(base, io);
+}
+
+function pickCondition(value) {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) {
+    for (var i = 0; i < value.length; i++) {
+      var nested = pickCondition(value[i]);
+      if (nested) return nested;
+    }
+    return null;
+  }
+  if (value && typeof value === 'object') {
+    var order = ['browser', 'import', 'module', 'default', 'require'];
+    for (var k = 0; k < order.length; k++) {
+      if (value[order[k]] != null) {
+        var picked = pickCondition(value[order[k]]);
+        if (picked) return picked;
+      }
+    }
+  }
+  return null;
+}
+
+export function packageEntry(pkg, subPath) {
+  if (!pkg || typeof pkg !== 'object') return null;
+  var exportsField = pkg.exports;
+  var key = subPath ? './' + subPath : '.';
+  var target = null;
+
+  if (typeof exportsField === 'string') {
+    if (!subPath) target = exportsField;
+  } else if (exportsField && typeof exportsField === 'object') {
+    var hasSubpathKeys = Object.keys(exportsField).some(function (name) {
+      return name === '.' || name.indexOf('./') === 0;
+    });
+    if (hasSubpathKeys) {
+      if (exportsField[key] != null) target = pickCondition(exportsField[key]);
+    } else if (!subPath) {
+      target = pickCondition(exportsField);
+    }
+  }
+
+  if (!target) {
+    if (subPath) {
+      target = subPath;
+    } else {
+      target = pkg.browser || pkg.module || pkg.main || 'index.js';
+      if (typeof target !== 'string') target = 'index.js';
+    }
+  }
+  return target;
+}
+
+async function resolveFromNodeModules(spec, importer, io) {
+  var parts = spec.split('/');
+  var pkgName;
+  var subPath;
+  if (spec.charAt(0) === '@') {
+    pkgName = parts.slice(0, 2).join('/');
+    subPath = parts.slice(2).join('/');
+  } else {
+    pkgName = parts[0];
+    subPath = parts.slice(1).join('/');
+  }
+
+  var roots = [];
+  var dir = dirOf(importer || '/index.tsx');
+  while (dir && dir !== '/') {
+    roots.push(dir);
+    dir = dirOf(dir);
+  }
+  roots.push('/');
+
+  for (var i = 0; i < roots.length; i++) {
+    var prefix = roots[i] === '/' ? '' : roots[i];
+    var pkgDir = prefix + '/node_modules/' + pkgName;
+    var pkgText = await io.readText(pkgDir + '/package.json');
+    if (pkgText == null) continue;
+
+    var pkg = {};
+    try {
+      pkg = JSON.parse(pkgText);
+    } catch (ignored) {
+      pkg = {};
+    }
+
+    var target = packageEntry(pkg, subPath);
+    if (target) {
+      var found = await probeFileOrDir(joinPath(pkgDir, target), io);
+      if (found) return found;
+    }
+    var dirIndex = await probeIndex(pkgDir + (subPath ? '/' + subPath : ''), io);
+    if (dirIndex) return dirIndex;
+  }
+  return null;
+}
+
+/**
+ * Resolve one import for bundle mode.
+ * @return { path } | { external: true, path } | { error: string }
+ */
+export async function resolveForBundle(spec, importer, cfg, io) {
+  if (/^(https?:|data:|blob:)/i.test(spec)) {
+    return { external: true, path: spec };
+  }
+
+  var split = splitQuery(spec);
+  var clean = split[0];
+  var query = (split[1] || '').toLowerCase();
+
+  if (clean.charAt(0) === '.' || clean.charAt(0) === '/') {
+    var base = clean.charAt(0) === '/'
+      ? normalizePath(clean)
+      : normalizePath(dirOf(importer || '/index.tsx') + '/' + clean);
+    var file = await probeFileOrDir(base, io);
+    if (file) return { path: file, query: query };
+    return { error: 'Import nahi mila: "' + spec + '" (importer: ' + importer + ')' };
+  }
+
+  var local = await resolveFromNodeModules(clean, importer, io);
+  if (local) return { path: local, query: query };
+
+  var aliased = aliasTarget(clean, cfg);
+  if (aliased) {
+    var aliasedFile = await probeFileOrDir(normalizePath(aliased), io);
+    if (aliasedFile) return { path: aliasedFile, query: query };
+  }
+
+  if (VENDOR[clean]) {
+    return { external: true, path: VENDOR[clean] };
+  }
+  if (cfg && cfg.cdn === true) {
+    return { external: true, path: cdnUrl(clean, cfg) };
+  }
+  return {
+    error: 'Offline mode: package "' + clean + '" zip me nahi mila.\n' +
+      'node_modules zip me daal do (bundle mode), ya app me "Allow CDN (internet)" on karo.'
+  };
+}
+
+async function loadForBundle(path, query, io) {
+  var ext = extOf(path);
+
+  if (query === 'raw' || query === 'text') {
+    var rawText = await io.readText(path);
+    if (rawText == null) return { errors: [{ text: 'missing file: ' + path }] };
+    return { contents: rawText, loader: 'text' };
+  }
+
+  if (ASSET_EXT.indexOf(ext) >= 0 || query === 'url') {
+    var bytes = await io.readBytes(path);
+    if (bytes == null) return { errors: [{ text: 'missing asset: ' + path }] };
+    if (bytes.length <= 512 * 1024) {
+      return { contents: bytes, loader: 'dataurl' };
+    }
+    // big asset: hand the browser a URL instead of a huge data url
+    return {
+      contents: 'export default "/__raw?p=' + encodeURIComponent(path) + '";\n',
+      loader: 'js'
+    };
+  }
+
+  var text = await io.readText(path);
+  if (text == null) return { errors: [{ text: 'missing file: ' + path }] };
+  return { contents: text, loader: loaderForBundle(path) };
+}
+
+export function serverPlugin(cfg, io) {
+  return {
+    name: 'devserver-fs',
+    setup: function (build) {
+      build.onResolve({ filter: /.*/ }, async function (args) {
+        var resolved = await resolveForBundle(args.path, args.importer, cfg, io);
+        if (resolved.error) {
+          return { errors: [{ text: resolved.error }] };
+        }
+        if (resolved.external) {
+          return { path: resolved.path, external: true };
+        }
+        return {
+          path: resolved.path,
+          namespace: 'devserver',
+          pluginData: { query: resolved.query || '' }
+        };
+      });
+
+      build.onLoad({ filter: /.*/, namespace: 'devserver' }, async function (args) {
+        var query = (args.pluginData && args.pluginData.query) || '';
+        return loadForBundle(args.path, query, io);
+      });
+    }
+  };
+}
+
+/**
+ * Bundle the whole project with esbuild (works offline when node_modules is
+ * part of the imported zip).
+ * @return { js, css, errors }
+ */
+function describeErrors(list) {
+  return (list || []).map(function (error) {
+    var where = error.location
+      ? ' (' + error.location.file + ':' + error.location.line + ')'
+      : '';
+    return (error.text || 'error') + where;
+  });
+}
+
+export async function bundleProject(entry, cfg, io) {
+  if (!engine || !engine.build) throw new Error('bundler engine cannot bundle');
+  var result;
+  try {
+    result = await engine.build({
+    entryPoints: [entry],
+    bundle: true,
+    write: false,
+    outdir: '/__out',
+    format: 'esm',
+    target: 'es2020',
+    jsx: 'automatic',
+    sourcemap: false,
+    logLevel: 'silent',
+    legalComments: 'none',
+    charset: 'utf8',
+      define: defineFor(cfg),
+      plugins: [serverPlugin(cfg, io)]
+    });
+  } catch (error) {
+    // esbuild rejects on build errors; surface them instead of failing hard
+    return {
+      js: '',
+      css: '',
+      errors: describeErrors(error && error.errors).concat(
+        error && error.errors ? [] : [String((error && error.message) || error)]
+      )
+    };
+  }
+
+  var js = [];
+  var css = [];
+  var files = result.outputFiles || [];
+  for (var i = 0; i < files.length; i++) {
+    var file = files[i];
+    if (/\.css$/.test(file.path)) css.push(file.text);
+    else if (/\.js$/.test(file.path)) js.push(file.text);
+  }
+  return {
+    js: js.join('\n'),
+    css: css.join('\n'),
+    errors: describeErrors(result.errors)
+  };
 }
 
 // ------------------------------------------------------------ browser boot
@@ -260,18 +613,15 @@ async function initEsbuild() {
         sourcemap: false,
         legalComments: 'none',
         charset: 'utf8',
-        define: {
-          'import.meta.env': JSON.stringify(envObject(cfg)),
-          'process.env.NODE_ENV': '"development"'
-        }
+        define: defineFor(cfg)
       };
       if (options.loader === 'json') {
-        // json is served through json.js, this never happens in practice
         return 'export default ' + code + ';';
       }
       var out = await mod.transform(code, options);
       return out.code || '';
-    }
+    },
+    build: mod.build
   });
   return 'esbuild ' + mod.version;
 }
@@ -281,7 +631,7 @@ async function initTypescript() {
   var ts = window.ts;
   if (!ts || !ts.transpileModule) throw new Error('typescript fallback unavailable');
   setEngine({
-    name: 'typescript (fallback)',
+    name: 'typescript (fallback, no bundling)',
     transform: function (code, fileName) {
       var isJsx = /\.(tsx|jsx)$/i.test(fileName || '');
       var out = ts.transpileModule(code, {
@@ -299,11 +649,11 @@ async function initTypescript() {
       return out.outputText || '';
     }
   });
-  return 'typescript (fallback)';
+  return 'typescript (fallback, no bundling)';
 }
 
 export function boot() {
-  var state = { id: 0, error: '' };
+  var io = httpIO(location.origin);
 
   var initPromise = (async function () {
     try {
@@ -317,28 +667,40 @@ export function boot() {
         sendLog('transpiler ready: ' + fallback);
         return { ok: true, name: fallback };
       } catch (error2) {
-        state.error = String(error2);
         sendLog('transpiler NOT ready: ' + error2);
         return { ok: false, name: 'none', error: String(error2) };
       }
     }
   })();
 
-  // Called from Java: window.__tp(id, code, fileName, cfgJson)
+  function parseCfg(cfgJson) {
+    if (!cfgJson) return {};
+    try {
+      return JSON.parse(cfgJson);
+    } catch (ignored) {
+      return {};
+    }
+  }
+
+  // transform one file: window.__tp(id, code, fileName, cfgJson)
   window.__tp = async function (id, code, fileName, cfgJson) {
     try {
       var init = await initPromise;
       if (!init.ok) throw new Error(init.error || 'transpiler not ready');
-      var cfg = {};
-      if (cfgJson) {
-        try {
-          cfg = JSON.parse(cfgJson);
-        } catch (ignored) {
-          cfg = {};
-        }
-      }
-      var out = await transformCode(code, fileName, cfg);
+      var out = await transformCode(code, fileName, parseCfg(cfgJson));
       sendResult(id, out, '');
+    } catch (error) {
+      sendResult(id, '', String((error && error.message) || error));
+    }
+  };
+
+  // bundle the project: window.__bp(id, entry, cfgJson)
+  window.__bp = async function (id, entry, cfgJson) {
+    try {
+      var init = await initPromise;
+      if (!init.ok) throw new Error(init.error || 'transpiler not ready');
+      var result = await bundleProject(entry, parseCfg(cfgJson), io);
+      sendResult(id, JSON.stringify(result), '');
     } catch (error) {
       sendResult(id, '', String((error && error.message) || error));
     }
