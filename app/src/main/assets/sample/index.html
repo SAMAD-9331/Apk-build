@@ -21,21 +21,24 @@
 
     <section class="card">
       <h2>2. TSX / JSX (.tsx)</h2>
-      <p class="muted">JSX <code>react/jsx-runtime</code> import karta hai, jo esm.sh se aata hai
-        &mdash; is card ke liye internet chahiye.</p>
       <div id="tsx-mount"><p class="muted">loading&hellip;</p></div>
     </section>
 
     <section class="card">
-      <h2>3. Vite + React project</h2>
+      <h2>3. Vite-style imports</h2>
+      <p class="muted">Ye file <code>react</code>, <code>react-dom/client</code>, CSS, JSON aur SVG
+        import karti hai &mdash; sab on-device handle hota hai. React esm.sh se aata hai, to is
+        card ke liye internet chahiye.</p>
+      <div id="vite-mount"><p class="muted">loading&hellip;</p></div>
+    </section>
+
+    <section class="card">
+      <h2>4. Apna project</h2>
       <ol>
         <li>Project ko <code>.zip</code> me pack karo (root me <code>index.html</code>).</li>
         <li><strong>Import project (.zip)</strong> dabao.</li>
         <li><strong>Start</strong> &rarr; <strong>Preview</strong>.</li>
       </ol>
-      <p class="muted">Bare imports (<code>react</code>, <code>react-dom/client</code>, koi bhi npm
-        package) esm.sh se resolve hote hain, CSS/JSON/image imports automatic handle hote hain,
-        aur <code>import.meta.env</code> (.env se) inject hota hai.</p>
       <p class="muted">Kuch bhi fail ho to page ke neeche laal error box me exact file aur reason
         dikhega &mdash; app ke console me bhi.</p>
     </section>
@@ -45,5 +48,6 @@
 
   <script type="module" src="/main.ts"></script>
   <script type="module" src="/hello.tsx"></script>
+  <script type="module" src="/vite-style.tsx"></script>
 </body>
 </html>

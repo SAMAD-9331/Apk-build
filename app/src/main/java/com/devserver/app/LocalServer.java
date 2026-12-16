@@ -359,6 +359,12 @@ public class LocalServer {
                     "export default " + JSONObject.quote("/__raw?p=" + encode(p)) + ";\n", headOnly);
         } else if ("raw.js".equals(name)) {
             serveText(out, "application/javascript; charset=utf-8", rawModule(param(query, "p")), headOnly);
+        } else if ("config".equals(name)) {
+            if (query != null && query.contains("reload")) {
+                configJson = ProjectConfig.build(root);
+                log("config reloaded: " + configJson);
+            }
+            serveText(out, "application/json; charset=utf-8", configJson, headOnly);
         } else if ("health".equals(name)) {
             serveText(out, "application/json; charset=utf-8", healthJson(), headOnly);
         } else {

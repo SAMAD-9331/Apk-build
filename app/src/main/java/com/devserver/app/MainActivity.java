@@ -75,6 +75,9 @@ public class MainActivity extends Activity {
         refreshStatus();
         log("Dev Server ready.");
         log("Tip: import a .zip project, then press Start.");
+
+        // start right away so the local URL is usable without extra taps
+        startServer();
     }
 
     // ------------------------------------------------------------------ UI

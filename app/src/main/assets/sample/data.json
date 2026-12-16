@@ -1,0 +1,4 @@
+{
+  "title": "Vite-style imports",
+  "imports": ["react", "react-dom/client", "css", "json", "svg"]
+}
