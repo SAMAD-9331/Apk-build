@@ -147,17 +147,17 @@ check "health shows transform mode" "$BASE/__devserver/health" '"mode":"transfor
 vendor_client_len=$(curl -s -m 30 "$BASE/__devserver/vendor/react-dom-client.js" | wc -c)
 vendor_dom_len=$(curl -s -m 90 "$BASE/__devserver/vendor/react-dom.js" | wc -c)
 dbg "vendor sizes: client=$vendor_client_len dom=$vendor_dom_len"
-if curl -s -m 30 "$BASE/__devserver/vendor/react-dom-client.js" | grep -q "Dynamic require of"; then
-  fail "vendor react-dom-client has a dynamic require"
-else
+if [ "$(curl -s -m 30 "$BASE/__devserver/vendor/react-dom-client.js" | grep -c "Dynamic require of")" -eq 0 ]; then
   pass "vendor react-dom-client has no dynamic require"
+else
+  fail "vendor react-dom-client has a dynamic require"
 fi
-if curl -s -m 30 "$BASE/__devserver/vendor/react-dom-client.js" | grep -q "/__devserver/vendor/react-dom.js"; then
+if [ "$(curl -s -m 30 "$BASE/__devserver/vendor/react-dom-client.js" | grep -c "/__devserver/vendor/react-dom.js")" -gt 0 ]; then
   pass "vendor react-dom-client imports react-dom statically"
 else
   fail "vendor react-dom-client does not import react-dom statically"
 fi
-if curl -s -m 90 "$BASE/__devserver/vendor/react-dom.js" | grep -q "/__devserver/vendor/react.js"; then
+if [ "$(curl -s -m 90 "$BASE/__devserver/vendor/react-dom.js" | grep -c "/__devserver/vendor/react.js")" -gt 0 ]; then
   pass "vendor react-dom imports react statically"
 else
   fail "vendor react-dom does not import react statically ($vendor_dom_len bytes)"
