@@ -8,8 +8,7 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -35,6 +34,9 @@ public class PreviewActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
+                WindowManager.LayoutParams.FLAG_FULLSCREEN);
 
         String url = getIntent() != null ? getIntent().getStringExtra(EXTRA_URL) : null;
         if (url == null || url.isEmpty()) {
@@ -125,20 +127,8 @@ public class PreviewActivity extends Activity {
 
     private void setImmersive(boolean on) {
         immersive = on;
-        if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(!on);
-            WindowInsetsController controller = getWindow().getInsetsController();
-            if (controller != null) {
-                if (on) {
-                    controller.hide(WindowInsets.Type.systemBars());
-                    controller.setSystemBarsBehavior(
-                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                } else {
-                    controller.show(WindowInsets.Type.systemBars());
-                }
-            }
-            return;
-        }
+        // legacy system-ui flags work on every supported API (24+) and need no
+        // android 30 only types
         View decor = getWindow().getDecorView();
         if (on) {
             decor.setSystemUiVisibility(

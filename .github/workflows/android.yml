@@ -107,7 +107,17 @@ jobs:
           ls -lh app/src/main/assets/devserver/ app/src/main/assets/ts/
 
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace --console=plain
+        run: |
+          set +e
+          gradle assembleDebug --no-daemon --stacktrace --console=plain > gradle.log 2>&1
+          status=$?
+          tail -n 40 gradle.log
+          if [ "$status" != "0" ]; then
+            grep -E "error:|error;|FAILURE:|Execution failed|Caused by" gradle.log | head -40 | while IFS= read -r line; do
+              echo "::error::gradle: $line"
+            done
+            exit 1
+          fi
 
       - name: Show output
         run: find app/build/outputs -name "*.apk" -exec ls -lh {} \;

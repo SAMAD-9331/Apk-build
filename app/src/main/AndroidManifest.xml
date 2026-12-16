@@ -27,7 +27,6 @@
             android:name=".PreviewActivity"
             android:exported="false"
             android:label="Preview"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
     </application>
