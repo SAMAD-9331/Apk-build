@@ -81,6 +81,32 @@ else
 fi
 curl -s -m 10 "$BASE/__devserver/health"; echo
 
+# The emulator sometimes kills the app (low memory) or restarts the WebView
+# engine mid run; every section calls this so a single restart cannot fail the
+# whole suite with empty responses.
+ensure_server() {
+  local body
+  body=$(curl -s -m 10 "$BASE/__devserver/health" 2>/dev/null || true)
+  if printf '%s' "$body" | grep -q '"engine"'; then
+    :
+  else
+    dbg "server down before a section - relaunching app"
+    adb shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1 || true
+    sleep 5
+  fi
+  local tries=0
+  while [ "$tries" -lt 60 ]; do
+    body=$(curl -s -m 10 "$BASE/__devserver/health" 2>/dev/null || true)
+    if printf '%s' "$body" | grep -q '"engine":"ready'; then
+      return 0
+    fi
+    sleep 2
+    tries=$((tries + 1))
+  done
+  dbg "engine not ready after relaunch: $body"
+  return 1
+}
+
 check() { # label url needle
   local body
   body=$(curl -s -m 25 "$2" 2>/dev/null || true)
@@ -103,10 +129,12 @@ check_absent() { # label url needle
   fi
 }
 
+ensure_server || dbg "engine unavailable for this section"
 echo "== project config from package.json =="
 check "package.json deps read" "$BASE/__devserver/config" '"react"'
 check "tsconfig paths alias read" "$BASE/__devserver/config" '"@","/src"'
 
+ensure_server || dbg "engine unavailable for this section"
 echo "== static + overlay =="
 check "index.html served" "$BASE/" "<!doctype html"
 check "error overlay injected" "$BASE/" "/__devserver/overlay.js"
@@ -115,11 +143,13 @@ check_body "overlay reports missing packages" "$overlay_body" "__devServerMissin
 check_body "overlay has the white screen watchdog" "$overlay_body" "watchdog"
 check_body "overlay ignores ResizeObserver noise" "$overlay_body" "ResizeObserver loop"
 
+ensure_server || dbg "engine unavailable for this section"
 echo "== TypeScript =="
 check "main.ts transpiled" "$BASE/main.ts" "console.log"
 check_absent "types stripped from main.ts" "$BASE/main.ts" "interface BuildInfo"
 check_absent "annotations stripped from main.ts" "$BASE/main.ts" "private items: BuildInfo"
 
+ensure_server || dbg "engine unavailable for this section"
 echo "== TSX / Vite-style imports =="
 check "tsx -> vendored jsx runtime" "$BASE/hello.tsx" "/__devserver/vendor/jsx-runtime.js"
 check "react -> vendored module (offline)" "$BASE/vite-style.tsx" "/__devserver/vendor/react.js"
@@ -141,6 +171,7 @@ else
   pass "no named import left on the placeholder module"
 fi
 
+ensure_server || dbg "engine unavailable for this section"
 echo "== generated modules =="
 check "css.js injects a link tag" "$BASE/__devserver/css.js?p=%2Fstyle.css" "createElement('link')"
 check "json.js exports an object" "$BASE/__devserver/json.js?p=%2Fdata.json" "export default"
@@ -153,6 +184,7 @@ else
   fail "typescript fallback asset missing (content-length: ${ts_len:-none})"
 fi
 
+ensure_server || dbg "engine unavailable for this section"
 echo "== offline guarantees =="
 for asset in /vite-style.tsx /hello.tsx /main.ts; do
   check_absent "no esm.sh in $asset" "$BASE$asset" "esm.sh"
