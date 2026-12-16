@@ -214,6 +214,32 @@ globalThis.__stubFnResult = someFn();
     !!reactDirect.createElement && typeof reactDom.createPortal === 'function'
   );
 
+  // 5. the injected overlay turns a white screen into a readable report
+  const overlayPath = path.resolve('../../app/src/main/assets/devserver/overlay.js');
+  const overlaySource = await readFile(overlayPath, 'utf8');
+  const overlayDom = new JSDOM('<!doctype html><html><body></body></html>', {
+    url: 'http://127.0.0.1:8080/',
+    runScripts: 'dangerously'
+  });
+  const overlayWin = overlayDom.window;
+  overlayWin.eval(overlaySource);
+
+  overlayWin.__devServerError('ResizeObserver loop completed with undelivered notifications.');
+  ok('benign resize noise shows no panel',
+    !overlayWin.document.getElementById('__devserver_overlay'));
+
+  overlayWin.__devServerError('boom: real error');
+  const errorPanel = overlayWin.document.getElementById('__devserver_overlay');
+  ok('real error is shown', !!errorPanel && /boom/.test(errorPanel.textContent), String(errorPanel && errorPanel.textContent));
+
+  errorPanel.remove();
+  overlayWin.__devServerMissing = { 'not-a-real-pkg': true };
+  const report = overlayWin.__devServerReport();
+  ok('white screen report names the problem', /render nahi hua/i.test(report), report.slice(0, 80));
+  ok('white screen report lists missing packages', /not-a-real-pkg/.test(report), report);
+  ok('white screen report is visible on the page',
+    !!overlayWin.document.getElementById('__devserver_overlay'));
+
   console.log(`\n${checks} runtime checks passed`);
 }
 

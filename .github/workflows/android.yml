@@ -146,6 +146,7 @@ jobs:
             assets/devserver/vendor/jsx-runtime.js \
             assets/devserver/vendor/lucide-react.js \
             assets/devserver/missing.js \
+            assets/devserver/overlay.js \
             assets/ts/typescript.js \
             assets/sample/index.html \
             assets/sample/main.ts \

@@ -414,6 +414,8 @@ public class LocalServer {
             }
         } else if ("sample".equals(name)) {
             serveSample(param(query, "name"), out, headOnly);
+        } else if ("overlay.js".equals(name)) {
+            serveAsset(out, "devserver/overlay.js", "application/javascript; charset=utf-8", headOnly);
         } else if ("missing.js".equals(name)) {
             // permissive placeholder module: a package that is not inside the
             // APK must never blank the page (the old version threw a
@@ -1060,33 +1062,5 @@ public class LocalServer {
 
     /** Injected into every served HTML page so runtime errors are visible on the phone. */
     private static final String OVERLAY_SCRIPT =
-            "<script>(function(){"
-                    + "function benign(message){"
-                    + "return /ResizeObserver loop/i.test(message)"
-                    + "|| /^Script error\\\\.?$/i.test(message)"
-                    + "|| /AbortError/i.test(message)"
-                    + "|| /webkit.*cancel/i.test(message);}"
-                    + "function show(message){try{"
-                    + "if(!message||benign(message))return;"
-                    + "if(message.length>2000)message=message.slice(0,2000)+'\\n...';"
-                    + "var id='__devserver_overlay';var box=document.getElementById(id);"
-                    + "if(!box){box=document.createElement('pre');box.id=id;"
-                    + "box.style.cssText='position:fixed;left:0;right:0;bottom:0;max-height:45%;overflow:auto;"
-                    + "margin:0;padding:12px;background:rgba(127,29,29,.96);color:#fff;"
-                    + "font:12px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;"
-                    + "z-index:2147483647;border-top:2px solid #f87171';"
-                    + "box.addEventListener('click',function(){box.remove();});"
-                    + "(document.body||document.documentElement).appendChild(box);}"
-                    + "box.textContent=(box.textContent?box.textContent+'\\n\\n':'TAP TO DISMISS \u2715\\n\\n')+message;}catch(e){}}"
-                    + "window.__devServerError=show;"
-                    + "window.addEventListener('error',function(event){"
-                    + "var target=event.target;"
-                    + "if(target&&target!==window&&(target.src||target.href)){"
-                    + "show('Failed to load: '+(target.src||target.href));return;}"
-                    + "if(event.message){show('Error: '+event.message+(event.filename?'\\n'+event.filename+':'+event.lineno:''));}"
-                    + "},true);"
-                    + "window.addEventListener('unhandledrejection',function(event){"
-                    + "var reason=event.reason;"
-                    + "show('Unhandled rejection: '+((reason&&reason.message)||reason||'unknown'));});"
-                    + "})();</script>";
+            "<script src=\"/__devserver/overlay.js\"></script>";
 }

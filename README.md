@@ -61,7 +61,10 @@ Default **off** hai aur preference save rehti hai.
 | `@/components/x` (tsconfig `paths`, vite alias) | `/src/components/x` |
 | unknown route | SPA fallback → `index.html` |
 
-Fail hone par **page ke neeche laal box** me file + line + reason dikhta hai, aur app ke Console me bhi.
+Fail hone par **page ke neeche laal box** me file + line + reason dikhta hai (tap karke band karo).
+Aur agar page **bilkul khali (white screen)** reh jaye, to 3.5s baad app khud report dikhata hai:
+kaun sa module 404 hai, kaun se package APK me nahi hain, aur console ke aakhri errors.
+Benign browser noise (`ResizeObserver loop`, `Script error`, aborted requests) ignore hota hai.
 
 ---
 

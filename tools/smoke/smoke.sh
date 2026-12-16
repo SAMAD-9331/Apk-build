@@ -109,7 +109,11 @@ check "tsconfig paths alias read" "$BASE/__devserver/config" '"@","/src"'
 
 echo "== static + overlay =="
 check "index.html served" "$BASE/" "<!doctype html"
-check "error overlay injected" "$BASE/" "__devServerError"
+check "error overlay injected" "$BASE/" "/__devserver/overlay.js"
+overlay_body=$(curl -s -m 20 "$BASE/__devserver/overlay.js" 2>/dev/null || true)
+check_body "overlay reports missing packages" "$overlay_body" "__devServerMissing"
+check_body "overlay has the white screen watchdog" "$overlay_body" "watchdog"
+check_body "overlay ignores ResizeObserver noise" "$overlay_body" "ResizeObserver loop"
 
 echo "== TypeScript =="
 check "main.ts transpiled" "$BASE/main.ts" "console.log"
