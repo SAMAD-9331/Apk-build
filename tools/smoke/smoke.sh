@@ -251,6 +251,11 @@ for attempt in 1 2 3 4 5; do
   sleep 2
 done
 dbg "health: $health_body"
+index_code=$(curl -s -o /tmp/smoke-index.out -w '%{http_code}' -m 40 "$BASE/" 2>/dev/null || echo curl-failed)
+dbg "index status=$index_code size=$(wc -c < /tmp/smoke-index.out 2>/dev/null || echo 0)"
+bundle_code=$(curl -s -o /tmp/smoke-bundle.out -w '%{http_code}' -m 180 "$BASE/__devserver/bundle.js" 2>/dev/null || echo curl-failed)
+dbg "bundle status=$bundle_code size=$(wc -c < /tmp/smoke-bundle.out 2>/dev/null || echo 0)"
+dbg "app log: $(adb logcat -d -t 300 2>/dev/null | grep -iE "devserver|request error|bundle|transpiler" | tail -8 | tr '\n' ' ')"
 check_body "health shows bundle mode" "$health_body" '"mode":"bundle"'
 check_body "health detected the entry" "$health_body" '/src/main.tsx'
 check "index.html rewritten to the bundle" "$BASE/" "/__devserver/bundle.js"
