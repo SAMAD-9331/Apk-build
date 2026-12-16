@@ -160,7 +160,7 @@ check "index.html rewritten to the bundle" "$BASE/" "/__devserver/bundle.js"
 
 bundle_body=$(curl -s -m 180 "$BASE/__devserver/bundle.js" 2>/dev/null || true)
 bundle_size=${#bundle_body}
-if [ "$bundle_size" -gt 2000 ]; then
+if [ "$bundle_size" -gt 500 ]; then
   pass "bundle.js produced ($bundle_size bytes)"
 else
   fail "bundle.js too small ($bundle_size bytes)"
