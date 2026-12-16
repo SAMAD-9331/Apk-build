@@ -1,0 +1,76 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>transpiler</title>
+  <!-- typescript.js is copied into assets by the GitHub Actions build -->
+  <script src="typescript.js"></script>
+</head>
+<body>
+<script>
+(function () {
+  function bridge() {
+    return (typeof AndroidBridge !== 'undefined') ? AndroidBridge : null;
+  }
+
+  function reply(id, code) {
+    var b = bridge();
+    if (b && b.result) {
+      try { b.result(id, code || ''); } catch (e) {}
+    }
+  }
+
+  window.__tp = function (id, code, fileName) {
+    try {
+      if (typeof ts === 'undefined' || !ts || !ts.transpileModule) {
+        reply(id, '');
+        return;
+      }
+      var name = fileName || 'file.ts';
+      var isJsx = /\.(tsx|jsx)$/i.test(name);
+      var scriptKind = ts.ScriptKind.TS;
+      if (/\.tsx$/i.test(name)) scriptKind = ts.ScriptKind.TSX;
+      else if (/\.jsx$/i.test(name)) scriptKind = ts.ScriptKind.JSX;
+      else if (/\.(js|mjs|cjs)$/i.test(name)) scriptKind = ts.ScriptKind.JS;
+
+      var out = ts.transpileModule(code, {
+        fileName: name,
+        reportDiagnostics: false,
+        compilerOptions: {
+          target: ts.ScriptTarget.ES2020,
+          module: ts.ModuleKind.ESNext,
+          moduleResolution: ts.ModuleResolutionKind.NodeJs,
+          jsx: isJsx ? ts.JsxEmit.React : ts.JsxEmit.None,
+          allowJs: true,
+          esModuleInterop: true,
+          isolatedModules: true,
+          importsNotUsedAsValues: ts.ImportsNotUsedAsValues ? ts.ImportsNotUsedAsValues.Remove : undefined,
+          sourceMap: false,
+          inlineSourceMap: false,
+          removeComments: false,
+          verbatimModuleSyntax: false
+        }
+      });
+      reply(id, (out && out.outputText) ? out.outputText : '');
+    } catch (e) {
+      try {
+        var b = bridge();
+        if (b && b.log) b.log('transpile error: ' + e);
+      } catch (ignore) {}
+      reply(id, '');
+    }
+  };
+
+  function announce() {
+    var b = bridge();
+    if (b && b.ready) {
+      try { b.ready(); } catch (e) {}
+    }
+  }
+
+  if (document.readyState === 'complete') announce();
+  else window.addEventListener('load', announce);
+})();
+</script>
+</body>
+</html>
