@@ -279,8 +279,19 @@ public class LocalServer {
                 out.flush();
                 return;
             }
-            serve(out, target, headOnly);
-            out.flush();
+            try {
+                serve(out, target, headOnly);
+                out.flush();
+            } catch (Exception e) {
+                log("request error: " + target + " -> " + e);
+                try {
+                    writeText(out, 500, "Error", "<h1>500</h1><p>"
+                            + escapeHtml(String.valueOf(e)) + "</p>", headOnly);
+                    out.flush();
+                } catch (Exception ignored) {
+                    // client already gone
+                }
+            }
         } catch (Exception e) {
             log("request error: " + e);
         } finally {
@@ -532,11 +543,20 @@ public class LocalServer {
             writeText(out, 404, "Not Found", "unknown sample: " + escapeHtml(name), headOnly);
             return;
         }
+        File staging = new File(root.getParentFile(), root.getName() + ".loading");
         try {
-            ZipImporter.deleteRecursive(root);
+            ZipImporter.deleteRecursive(staging);
             //noinspection ResultOfMethodCallIgnored
-            root.mkdirs();
-            int files = AssetLoader.copyDir(assets, name, root);
+            staging.mkdirs();
+            int files = AssetLoader.copyDir(assets, name, staging);
+            // swap: the project folder is replaced in one step so requests that
+            // arrive meanwhile never see a half deleted tree
+            ZipImporter.deleteRecursive(root);
+            if (!staging.renameTo(root)) {
+                //noinspection ResultOfMethodCallIgnored
+                root.mkdirs();
+                files = AssetLoader.copyDir(assets, name, root);
+            }
             boolean cdn = false;
             try {
                 cdn = new JSONObject(configJson).optBoolean("cdn", false);

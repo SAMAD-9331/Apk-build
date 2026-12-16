@@ -17,6 +17,15 @@ pass() { checks=$((checks + 1)); echo "PASS  $1"; }
 dbg() { echo "dbg $*"; }
 fail() { checks=$((checks + 1)); fails=$((fails + 1)); echo "FAIL  $1"; }
 
+# check a body we already fetched (avoids a second request racing a reload)
+check_body() { # label body needle
+  if printf '%s' "$2" | grep -qF -- "$3"; then
+    pass "$1"
+  else
+    fail "$1 (missing: $3)"
+  fi
+}
+
 dump_diagnostics() {
   echo
   echo "=============== DIAGNOSTICS ==============="
@@ -174,9 +183,18 @@ fi
 echo "== offline bundle mode (node_modules from the project) =="
 sample_result=$(curl -s -m 90 "$BASE/__devserver/sample?name=sample-bundle" 2>/dev/null || true)
 dbg "sample endpoint: $sample_result"
-dbg "health: $(curl -s -m 10 "$BASE/__devserver/health")"
-check "health shows bundle mode" "$BASE/__devserver/health" '"mode":"bundle"'
-check "health detected the entry" "$BASE/__devserver/health" '/src/main.tsx'
+health_body=""
+for attempt in 1 2 3 4 5; do
+  health_body=$(curl -s -m 10 "$BASE/__devserver/health" 2>/dev/null || true)
+  case "$health_body" in
+    *'"mode":"bundle"'*) break ;;
+  esac
+  dbg "health retry $attempt: $health_body"
+  sleep 2
+done
+dbg "health: $health_body"
+check_body "health shows bundle mode" "$health_body" '"mode":"bundle"'
+check_body "health detected the entry" "$health_body" '/src/main.tsx'
 check "index.html rewritten to the bundle" "$BASE/" "/__devserver/bundle.js"
 
 bundle_body=$(curl -s -m 180 "$BASE/__devserver/bundle.js" 2>/dev/null || true)
