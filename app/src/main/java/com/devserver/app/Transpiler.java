@@ -18,37 +18,79 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Transpiles .ts / .tsx / .jsx source to JavaScript.
+ * Hosts the on-device transpiler / bundler.
  *
- * How: the official TypeScript compiler (typescript.js, bundled as an asset by
- * the build) runs inside an invisible 1x1 WebView. That gives real TS/TSX
- * support without shipping a native engine, and it works on every device that
- * has a WebView (i.e. all of them).
- *
- * If the compiler asset is missing, transpile() returns null and the caller
- * serves the original source instead - the server still works.
+ * The page http://127.0.0.1:PORT/__devserver/bundler.html is served by our own
+ * LocalServer, so the page can fetch() esbuild.wasm (WASM streaming does not
+ * work from a file:// page). The heavy lifting is done by esbuild.wasm; if the
+ * device WebView cannot run it we fall back to typescript.js.
  */
 public class Transpiler {
 
+    public interface Listener {
+        void onLog(String line);
+    }
+
+    /** Result of one transform request. */
+    public static final class Result {
+        /** transpiled JavaScript, or null when the engine is not available */
+        public final String code;
+        /** error message, or null on success */
+        public final String error;
+
+        Result(String code, String error) {
+            this.code = code;
+            this.error = error;
+        }
+
+        public boolean failed() {
+            return error != null && !error.isEmpty();
+        }
+
+        boolean unavailable() {
+            return code == null && !failed();
+        }
+    }
+
     private static final String TAG = "Transpiler";
-    private static final long READY_TIMEOUT_MS = 12000L;
-    private static final long RESULT_TIMEOUT_S = 20L;
+    private static final long READY_TIMEOUT_MS = 25000L;
+    private static final long RESULT_TIMEOUT_MS = 45000L;
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Map<String, String> cache = new ConcurrentHashMap<String, String>();
     private final Map<Integer, Pending> pending = new ConcurrentHashMap<Integer, Pending>();
+    private final Map<String, String> cache = new ConcurrentHashMap<String, String>();
     private final AtomicInteger nextId = new AtomicInteger(0);
 
     private volatile boolean ready;
     private volatile boolean broken;
+    private volatile String state = "not started";
     private WebView webView;
+    private Listener listener;
 
     private static final class Pending {
         final CountDownLatch latch = new CountDownLatch(1);
-        volatile String result;
+        volatile String code;
+        volatile String error;
     }
 
-    /** Must be called from the UI thread. The web view is added to the given parent. */
+    public void setListener(Listener listener) {
+        this.listener = listener;
+    }
+
+    public String getState() {
+        return state;
+    }
+
+    private void log(String line) {
+        Listener l = listener;
+        if (l != null) {
+            l.onLog(line);
+        } else {
+            Log.i(TAG, line);
+        }
+    }
+
+    /** Must be called on the UI thread (from Activity.onCreate). */
     public void attach(Activity activity, ViewGroup parent) {
         final Activity act = activity;
         final ViewGroup container = parent;
@@ -58,7 +100,8 @@ public class Transpiler {
                 try {
                     WebView view = new WebView(act);
                     view.getSettings().setJavaScriptEnabled(true);
-                    view.getSettings().setAllowFileAccess(true);
+                    view.getSettings().setAllowFileAccess(false);
+                    view.getSettings().setAllowContentAccess(false);
                     view.getSettings().setDomStorageEnabled(false);
                     view.setBackgroundColor(0x00000000);
                     view.setAlpha(0f);
@@ -67,52 +110,86 @@ public class Transpiler {
                         @Override
                         public void onPageFinished(WebView v, String url) {
                             ready = true;
-                            Log.i(TAG, "transpiler page loaded");
+                            Log.i(TAG, "bundler page loaded: " + url);
+                        }
+
+                        @Override
+                        public void onReceivedError(WebView v, int code, String description, String failingUrl) {
+                            state = "page error: " + description;
+                            log("transpiler page error: " + description);
                         }
                     });
-                    ViewGroup.LayoutParams lp =
-                            new ViewGroup.LayoutParams(1, 1);
-                    container.addView(view, lp);
+                    container.addView(view, new ViewGroup.LayoutParams(1, 1));
                     webView = view;
-                    view.loadUrl("file:///android_asset/ts/transpiler.html");
                 } catch (Throwable t) {
                     broken = true;
+                    state = "webview unavailable: " + t;
                     Log.w(TAG, "cannot create web view: " + t);
                 }
             }
         });
     }
 
-    /**
-     * @return compiled JavaScript, or null when the compiler is unavailable.
-     */
-    public String transpile(String code, String fileName) {
-        if (code == null || broken) {
-            return null;
-        }
-        WebView view = webView;
+    /** Point the hidden WebView at the running server. Safe to call again after a restart. */
+    public void load(final int port) {
+        ready = false;
+        broken = false;
+        final WebView view = webView;
         if (view == null) {
-            return null;
+            state = "no webview";
+            return;
+        }
+        final String url = "http://127.0.0.1:" + port + "/__devserver/bundler.html";
+        state = "loading";
+        cache.clear();
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    view.loadUrl(url);
+                    Log.i(TAG, "loading " + url);
+                } catch (Throwable t) {
+                    broken = true;
+                    state = "load failed: " + t;
+                }
+            }
+        });
+    }
+
+    public boolean isBroken() {
+        return broken || webView == null;
+    }
+
+    /**
+     * @param code    source file contents
+     * @param path    request path of the file, e.g. /src/main.tsx (used for resolving imports)
+     * @param cfgJson project config JSON from {@link ProjectConfig}
+     */
+    public Result transpile(String code, String path, String cfgJson) {
+        if (code == null) {
+            return new Result(null, null);
+        }
+        if (broken || webView == null) {
+            return new Result(null, null);
         }
 
-        String key = fileName + "|" + code.length() + "|" + code.hashCode();
-        String cached = cache.get(key);
-        if (cached != null) {
-            return cached;
+        String key = path + "|" + code.length() + "|" + code.hashCode();
+        String hit = cache.get(key);
+        if (hit != null) {
+            return new Result(hit, null);
         }
 
         long deadline = System.currentTimeMillis() + READY_TIMEOUT_MS;
         while (!ready && !broken && System.currentTimeMillis() < deadline) {
             try {
-                Thread.sleep(40L);
+                Thread.sleep(50L);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return null;
+                return new Result(null, null);
             }
         }
-        if (!ready && !broken) {
-            // still not loaded, but try anyway once
-            Log.w(TAG, "compiler not ready yet, trying anyway");
+        if (broken) {
+            return new Result(null, null);
         }
 
         int id = nextId.incrementAndGet();
@@ -121,16 +198,17 @@ public class Transpiler {
 
         final String script = "window.__tp && window.__tp(" + id + ","
                 + JSONObject.quote(code) + ","
-                + JSONObject.quote(fileName == null ? "file.ts" : fileName) + ");";
+                + JSONObject.quote(path == null ? "/index.tsx" : path) + ","
+                + JSONObject.quote(cfgJson == null ? "{}" : cfgJson) + ");";
         main.post(new Runnable() {
             @Override
             public void run() {
-                WebView v = webView;
-                if (v == null) {
+                WebView view = webView;
+                if (view == null) {
                     return;
                 }
                 try {
-                    v.evaluateJavascript(script, null);
+                    view.evaluateJavascript(script, null);
                 } catch (Throwable t) {
                     Log.w(TAG, "evaluate failed: " + t);
                 }
@@ -138,21 +216,26 @@ public class Transpiler {
         });
 
         try {
-            job.latch.await(RESULT_TIMEOUT_S, TimeUnit.SECONDS);
+            job.latch.await(RESULT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
         pending.remove(id);
 
-        String result = job.result;
-        if (result != null && result.length() > 0) {
-            if (cache.size() > 300) {
-                cache.clear();
-            }
-            cache.put(key, result);
-            return result;
+        if (job.error != null && !job.error.isEmpty()) {
+            return new Result(null, job.error);
         }
-        return null;
+        if (job.code == null) {
+            return new Result(null, "transpiler timeout (engine state: " + state + ")");
+        }
+        if (job.code.trim().isEmpty()) {
+            return new Result(null, "transpiler returned empty output");
+        }
+        if (cache.size() > 200) {
+            cache.clear();
+        }
+        cache.put(key, job.code);
+        return new Result(job.code, null);
     }
 
     public void destroy() {
@@ -160,14 +243,14 @@ public class Transpiler {
         main.post(new Runnable() {
             @Override
             public void run() {
-                WebView v = webView;
+                WebView view = webView;
                 webView = null;
-                if (v != null) {
+                if (view != null) {
                     try {
-                        v.loadUrl("about:blank");
-                        v.destroy();
+                        view.loadUrl("about:blank");
+                        view.destroy();
                     } catch (Throwable ignored) {
-                        // nothing to do
+                        // nothing
                     }
                 }
                 cache.clear();
@@ -175,7 +258,7 @@ public class Transpiler {
         });
     }
 
-    /** Object exposed to JavaScript as AndroidBridge. */
+    /** Exposed to JavaScript as AndroidBridge. */
     public static final class Bridge {
         private final Transpiler owner;
 
@@ -184,18 +267,25 @@ public class Transpiler {
         }
 
         @JavascriptInterface
-        public void result(int id, String code) {
+        public void result(int id, String code, String error) {
             Pending job = owner.pending.remove(id);
             if (job == null) {
                 return;
             }
-            job.result = code;
+            job.code = code == null ? "" : code;
+            job.error = error;
             job.latch.countDown();
         }
 
         @JavascriptInterface
-        public void ready() {
-            owner.ready = true;
+        public void log(String message) {
+            owner.log("[bundler] " + message);
+        }
+
+        @JavascriptInterface
+        public void state(String value) {
+            owner.state = value == null ? "unknown" : value;
+            owner.log("[engine] " + owner.state);
         }
     }
 }

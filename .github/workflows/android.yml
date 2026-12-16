@@ -16,9 +16,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  bundler-test:
+    name: Bundler logic tests (node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install test deps
+        working-directory: tools/bundler-test
+        run: npm install --no-audit --no-fund
+      - name: Run bundler tests
+        working-directory: tools/bundler-test
+        run: npm test
+
   build:
     name: Assemble debug APK
     runs-on: ubuntu-latest
+    needs: bundler-test
 
     steps:
       - name: Checkout
@@ -33,7 +49,6 @@ jobs:
       - name: Make sure Android SDK 34 is installed
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "sdk dir: $SDK"
           if [ ! -d "$SDK/platforms/android-34" ]; then
@@ -50,27 +65,38 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Fetch TypeScript compiler (for on-device TS/TSX transpiling)
+      - name: Fetch bundler engines (esbuild.wasm + TypeScript fallback)
         run: |
           set -e
-          mkdir -p app/src/main/assets/ts
+          mkdir -p app/src/main/assets/devserver app/src/main/assets/ts
+
+          # --- esbuild.wasm -------------------------------------------------
+          npm pack esbuild-wasm@0.24.2 --pack-destination /tmp > /dev/null
+          mkdir -p /tmp/esb
+          tar -xzf /tmp/esbuild-wasm-0.24.2.tgz -C /tmp/esb
+          cp /tmp/esb/package/esm/browser.min.js app/src/main/assets/devserver/esbuild.js
+          cp /tmp/esb/package/esbuild.wasm     app/src/main/assets/devserver/esbuild.wasm
+          cp /tmp/esb/package/LICENSE.md       app/src/main/assets/devserver/ESBUILD-LICENSE.md
+
+          # --- typescript.js (fallback for WebViews without WASM) -----------
           curl -fsSL --retry 3 https://registry.npmjs.org/typescript/-/typescript-5.6.3.tgz -o /tmp/typescript.tgz
-          tar -xzf /tmp/typescript.tgz -C /tmp
-          cp /tmp/package/lib/typescript.js app/src/main/assets/ts/typescript.js
-          cp /tmp/package/LICENSE.txt app/src/main/assets/ts/TYPESCRIPT-LICENSE.txt || true
-          ls -lh app/src/main/assets/ts/
+          mkdir -p /tmp/ts
+          tar -xzf /tmp/typescript.tgz -C /tmp/ts
+          cp /tmp/ts/package/lib/typescript.js app/src/main/assets/ts/typescript.js
+          cp /tmp/ts/package/LICENSE.txt      app/src/main/assets/ts/TYPESCRIPT-LICENSE.txt || true
+
+          ls -lh app/src/main/assets/devserver/ app/src/main/assets/ts/
 
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon --stacktrace --console=plain
 
       - name: Show output
-        run: |
-          find app/build/outputs -name "*.apk" -exec ls -lh {} \;
+        run: find app/build/outputs -name "*.apk" -exec ls -lh {} \;
 
       - name: Rename APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/server.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk dist/server.apk
           ls -lh dist/
 
       - name: Verify APK contents
@@ -79,13 +105,21 @@ jobs:
           echo "== badging =="
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
           "$AAPT" dump badging dist/server.apk | head -5 || true
-          echo "== assets inside the apk =="
-          unzip -l dist/server.apk | grep -E "assets/(ts/typescript.js|sample/index.html|sample/main.ts|sample/hello.tsx)" || true
-          for f in assets/ts/typescript.js assets/sample/index.html assets/sample/main.ts assets/sample/hello.tsx; do
+          echo "== required assets =="
+          for f in \
+            assets/devserver/bundler.html \
+            assets/devserver/bundler.js \
+            assets/devserver/esbuild.js \
+            assets/devserver/esbuild.wasm \
+            assets/ts/typescript.js \
+            assets/sample/index.html \
+            assets/sample/main.ts \
+            assets/sample/hello.tsx ; do
             unzip -l dist/server.apk | grep -q "$f" || { echo "MISSING: $f"; exit 1; }
+            echo "ok  $f"
           done
-          echo "== classes =="
-          unzip -p dist/server.apk classes.dex | head -c 8 | xxd | head -1
+          echo "== wasm size inside apk =="
+          unzip -l dist/server.apk | grep esbuild.wasm
           echo "APK verified."
 
       - name: Upload artifact
@@ -104,7 +138,9 @@ jobs:
           body: |
             Auto built from `${{ github.sha }}` on branch `${{ github.ref_name }}`.
 
-            **Direct download:** `server.apk` (debug signed, installable with "Unknown sources" allowed).
+            **Direct download:** `server.apk`
+
+            Bundler: esbuild.wasm (TS/TSX -> ESM, npm imports via esm.sh) + typescript.js fallback.
 
             Install: download -> allow install from this source -> open -> import a .zip project -> Start -> Preview.
           files: dist/server.apk

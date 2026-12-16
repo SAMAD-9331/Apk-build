@@ -1,0 +1,13 @@
+{
+  "name": "bundler-test",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Node tests for the on-device bundler logic (app/src/main/assets/devserver/bundler.js)",
+  "scripts": {
+    "test": "node test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2"
+  }
+}

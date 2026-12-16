@@ -13,7 +13,7 @@
       <p class="sub">Ye sample project phone ke andar se serve ho raha hai.</p>
     </header>
 
-    <section class="card" id="ts-card">
+    <section class="card">
       <h2>1. TypeScript (.ts)</h2>
       <p id="ts-status" class="muted">loading&hellip;</p>
       <div id="ts-mount"></div>
@@ -21,24 +21,28 @@
 
     <section class="card">
       <h2>2. TSX / JSX (.tsx)</h2>
+      <p class="muted">JSX <code>react/jsx-runtime</code> import karta hai, jo esm.sh se aata hai
+        &mdash; is card ke liye internet chahiye.</p>
       <div id="tsx-mount"><p class="muted">loading&hellip;</p></div>
     </section>
 
     <section class="card">
-      <h2>3. Apna project</h2>
+      <h2>3. Vite + React project</h2>
       <ol>
-        <li>Project ko <code>.zip</code> me pack karo.</li>
-        <li>App me <strong>Import project (.zip)</strong> dabao.</li>
-        <li><strong>Start</strong> dabao, phir <strong>Preview</strong>.</li>
+        <li>Project ko <code>.zip</code> me pack karo (root me <code>index.html</code>).</li>
+        <li><strong>Import project (.zip)</strong> dabao.</li>
+        <li><strong>Start</strong> &rarr; <strong>Preview</strong>.</li>
       </ol>
-      <p class="muted">index.html root me hona chahiye. <code>.ts</code>, <code>.tsx</code> aur
-        <code>.jsx</code> files request par JavaScript me convert hoti hain.</p>
+      <p class="muted">Bare imports (<code>react</code>, <code>react-dom/client</code>, koi bhi npm
+        package) esm.sh se resolve hote hain, CSS/JSON/image imports automatic handle hote hain,
+        aur <code>import.meta.env</code> (.env se) inject hota hai.</p>
+      <p class="muted">Kuch bhi fail ho to page ke neeche laal error box me exact file aur reason
+        dikhega &mdash; app ke console me bhi.</p>
     </section>
 
     <footer class="muted">served by Dev Server &middot; <span id="clock"></span></footer>
   </main>
 
-  <script src="/react-lite.js"></script>
   <script type="module" src="/main.ts"></script>
   <script type="module" src="/hello.tsx"></script>
 </body>

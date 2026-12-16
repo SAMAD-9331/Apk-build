@@ -63,6 +63,12 @@ public class MainActivity extends Activity {
         buildUi();
 
         transpiler = new Transpiler();
+        transpiler.setListener(new Transpiler.Listener() {
+            @Override
+            public void onLog(String line) {
+                log(line);
+            }
+        });
         transpiler.attach(this, rootLayout);
 
         ensureSampleProject();
@@ -199,6 +205,17 @@ public class MainActivity extends Activity {
         row2.addView(browserBtn, w4);
         col.addView(row2, lp(WRAP_CONTENT, 0f));
 
+        Button testBtn = new Button(this);
+        testBtn.setText("Self test (bundler)");
+        testBtn.setAllCaps(false);
+        testBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                runSelfTest();
+            }
+        });
+        col.addView(testBtn, lp(WRAP_CONTENT, 0f));
+
         TextView logTitle = new TextView(this);
         logTitle.setText("Console");
         logTitle.setTextSize(13f);
@@ -260,7 +277,8 @@ public class MainActivity extends Activity {
         String state = running ? "RUNNING on port " + server.getPort() : "STOPPED";
         statusView.setText(state
                 + "\nproject files: " + fileCount
-                + "\nroot: " + wwwDir.getAbsolutePath());
+                + "\nengine: " + transpiler.getState()
+                + "\n" + wwwDir.getAbsolutePath());
     }
 
     // -------------------------------------------------------------- server
@@ -282,7 +300,8 @@ public class MainActivity extends Activity {
             return;
         }
 
-        LocalServer s = new LocalServer(wwwDir, port, transpiler);
+        String config = ProjectConfig.build(wwwDir);
+        LocalServer s = new LocalServer(wwwDir, port, transpiler, getAssets(), config);
         s.setListener(new LocalServer.Listener() {
             @Override
             public void onLog(String line) {
@@ -294,6 +313,8 @@ public class MainActivity extends Activity {
             server = s;
             lastPort = port;
             log("Server started: http://127.0.0.1:" + port);
+            log("Bundler loading (esbuild.wasm) ...");
+            transpiler.load(port);
             String ip = LocalServer.localIp();
             if (ip != null) {
                 log("Same WiFi se: http://" + ip + ":" + port);
@@ -379,6 +400,10 @@ public class MainActivity extends Activity {
                         public void run() {
                             refreshStatus();
                             log("Imported " + count + " files.");
+                            if (server != null) {
+                                server.setConfig(ProjectConfig.build(wwwDir));
+                                log("Project config reloaded.");
+                            }
                             toast("Project loaded (" + count + " files)");
                         }
                     });
@@ -390,6 +415,30 @@ public class MainActivity extends Activity {
                             toast("Import failed");
                         }
                     });
+                }
+            }
+        }).start();
+    }
+
+    // ---------------------------------------------------------- self test
+
+    private void runSelfTest() {
+        log("--- self test ---");
+        log("engine: " + transpiler.getState());
+        final String cfg = ProjectConfig.build(wwwDir);
+        log("config: " + (cfg.length() > 240 ? cfg.substring(0, 240) + "..." : cfg));
+        final String sample = "const count: number = 41;\n"
+                + "export default <div className=\"x\">{count + 1}</div>;\n";
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Transpiler.Result result = transpiler.transpile(sample, "/__selftest.tsx", cfg);
+                if (result == null || result.unavailable()) {
+                    log("FAIL: engine unavailable (files will be served untransformed)");
+                } else if (result.failed()) {
+                    log("FAIL: " + result.error);
+                } else {
+                    log("OK: transform works\n" + result.code.trim());
                 }
             }
         }).start();

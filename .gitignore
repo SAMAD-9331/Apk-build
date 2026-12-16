@@ -21,3 +21,12 @@ dist/
 *.apk
 *.keystore
 *.jks
+
+# Bundler engines: fetched from npm during the build, not committed (~22 MB)
+app/src/main/assets/devserver/esbuild.js
+app/src/main/assets/devserver/esbuild.wasm
+app/src/main/assets/devserver/ESBUILD-LICENSE.md
+
+# Node test harness
+tools/bundler-test/node_modules/
+tools/bundler-test/package-lock.json
