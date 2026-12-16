@@ -32,11 +32,12 @@ jobs:
         working-directory: tools/bundler-test
         run: npm test
 
-      - name: Vendor bundles are reproducible
+      - name: Vendor bundles are reproducible + actually render React
         working-directory: tools/vendor
         run: |
           npm install --no-audit --no-fund
           node build-vendor.mjs
+          node runtime-test.mjs
           git diff --exit-code ../../app/src/main/assets/devserver/vendor || {
             echo "committed vendor bundles are stale - run tools/vendor/build-vendor.mjs"
             exit 1

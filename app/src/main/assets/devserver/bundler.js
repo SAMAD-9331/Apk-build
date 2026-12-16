@@ -36,6 +36,48 @@ var VENDOR = {
   'react/jsx-dev-runtime': '/__devserver/vendor/jsx-dev-runtime.js'
 };
 
+// Runtime export names of the vendored modules (tools/vendor/build-vendor.mjs
+// writes the same list into vendor/manifest.json; the node tests check that
+// both stay in sync).
+//
+// Bundle mode resolves `react` etc. to a small ESM shim built from these names
+// instead of marking the module external: esbuild turns a CommonJS
+// `require("react")` of an external into `__require(url)`, which throws
+// "Dynamic require of ... is not supported" in the browser.
+export var VENDOR_EXPORTS = {
+  'react.js': [
+    'Children', 'Component', 'Fragment', 'Profiler', 'PureComponent', 'StrictMode', 'Suspense',
+    '__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED', 'act', 'cloneElement', 'createContext',
+    'createElement', 'createFactory', 'createRef', 'forwardRef', 'isValidElement', 'lazy', 'memo',
+    'startTransition', 'unstable_act', 'useCallback', 'useContext', 'useDebugValue',
+    'useDeferredValue', 'useEffect', 'useId', 'useImperativeHandle', 'useInsertionEffect',
+    'useLayoutEffect', 'useMemo', 'useReducer', 'useRef', 'useState', 'useSyncExternalStore',
+    'useTransition', 'version'
+  ],
+  'react-dom.js': [
+    '__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED', 'createPortal', 'createRoot',
+    'findDOMNode', 'flushSync', 'hydrate', 'hydrateRoot', 'render', 'unmountComponentAtNode',
+    'unstable_batchedUpdates', 'unstable_renderSubtreeIntoContainer', 'version'
+  ],
+  'react-dom-client.js': ['createRoot', 'hydrateRoot'],
+  'jsx-runtime.js': ['Fragment', 'jsx', 'jsxs'],
+  'jsx-dev-runtime.js': ['Fragment', 'jsxDEV']
+};
+
+var VENDOR_URL_PREFIX = '/__devserver/vendor/';
+
+/** Static ESM re-export shim for one vendored module url. */
+function vendorShimSource(url) {
+  var file = url.substring(VENDOR_URL_PREFIX.length);
+  var names = VENDOR_EXPORTS[file] || [];
+  var lines = ['import * as NS from ' + JSON.stringify(url) + ';'];
+  lines.push('export default NS.default || NS;');
+  for (var i = 0; i < names.length; i++) {
+    lines.push('export const ' + names[i] + ' = NS.' + names[i] + ';');
+  }
+  return lines.join('\n') + '\n';
+}
+
 // '' first: an import can already carry its extension (./cjs/x.production.min.js)
 var RESOLVE_EXTS = ['', '.tsx', '.ts', '.jsx', '.js', '.mjs', '.cjs', '.json', '.css'];
 var INDEX_EXTS = ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.cjs', '.json'];
@@ -435,7 +477,7 @@ export async function resolveForBundle(spec, importer, cfg, io) {
   }
 
   if (VENDOR[clean]) {
-    return { external: true, path: VENDOR[clean] };
+    return { vendor: VENDOR[clean], path: VENDOR[clean] };
   }
   if (cfg && cfg.cdn === true) {
     return { external: true, path: cdnUrl(clean, cfg) };
@@ -477,6 +519,15 @@ export function serverPlugin(cfg, io) {
   return {
     name: 'devserver-fs',
     setup: function (build) {
+      // imports of our own vendor urls stay real (external) browser imports
+      build.onResolve({ filter: /^\/__devserver\/vendor\// }, function (args) {
+        return { path: args.path, external: true };
+      });
+
+      build.onLoad({ filter: /.*/, namespace: 'vendor-shim' }, function (args) {
+        return { contents: vendorShimSource(args.path), loader: 'js', resolveDir: '/' };
+      });
+
       build.onResolve({ filter: /.*/ }, async function (args) {
         var resolved = await resolveForBundle(args.path, args.importer, cfg, io);
         if (resolved.error) {
@@ -484,6 +535,9 @@ export function serverPlugin(cfg, io) {
         }
         if (resolved.external) {
           return { path: resolved.path, external: true };
+        }
+        if (resolved.vendor) {
+          return { path: resolved.vendor, namespace: 'vendor-shim' };
         }
         return {
           path: resolved.path,

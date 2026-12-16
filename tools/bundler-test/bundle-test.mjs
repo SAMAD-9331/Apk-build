@@ -121,7 +121,7 @@ ok(r2.path === '/node_modules/tiny-lib/lib/index.js', 'tiny-lib main field -> ' 
 const r3 = await bundler.resolveForBundle('modern-lib', '/src/main.tsx', cfg, io);
 ok(r3.path === '/node_modules/modern-lib/dist/index.mjs', 'modern-lib exports map -> ' + r3.path);
 const r4 = await bundler.resolveForBundle('react-dom/client', '/src/main.tsx', cfg, io);
-ok(r4.external === true && r4.path === '/__devserver/vendor/react-dom-client.js',
+ok(r4.vendor === r4.path && r4.path === '/__devserver/vendor/react-dom-client.js',
   'react-dom/client -> vendored module (' + r4.path + ')');
 const r5 = await bundler.resolveForBundle('./App', '/src/main.tsx', cfg, io);
 ok(r5.path === '/src/App.tsx', './App -> ' + r5.path);
@@ -166,6 +166,67 @@ console.log('\n[4] offline + missing package fails with a helpful error');
 const failResult = await bundler.bundleProject('/src/cdn.tsx', cfg, io);
 ok(failResult.errors.length > 0, 'offline bundle reports an error');
 ok(failResult.errors.join(' ').includes('Offline mode'), 'error explains offline mode');
+
+// ---- CommonJS interop -------------------------------------------------------
+// A package that does `require('react')` must get a static ESM import of the
+// vendored react. Marking the module external would make esbuild emit
+// `__require(url)`, which throws "Dynamic require of ... is not supported".
+console.log('\n[5] CommonJS dependency requiring react (offline vendor)');
+const root2 = await mkdtemp(path.join(tmpdir(), 'devserver-cjs-'));
+const abs2 = (p) => path.join(root2, p);
+async function put2(file, contents) {
+  const target = abs2(file);
+  await mkdir(path.dirname(target), { recursive: true });
+  await writeFile(target, contents, 'utf8');
+}
+await put2('node_modules/cjs-widget/package.json', JSON.stringify({
+  name: 'cjs-widget',
+  version: '1.0.0',
+  main: 'index.js'
+}));
+await put2('node_modules/cjs-widget/index.js', `var React = require('react');
+module.exports = function widget(text) {
+  return React.createElement('span', { className: 'w' }, text);
+};
+`);
+await put2('src/main.jsx', `import widget from 'cjs-widget';
+export const el = widget('from cjs');
+`);
+
+const io2 = {
+  async readText(p) {
+    try {
+      return await readFile(abs2(p), 'utf8');
+    } catch {
+      return null;
+    }
+  },
+  async readBytes(p) {
+    try {
+      return new Uint8Array(await readFile(abs2(p)));
+    } catch {
+      return null;
+    }
+  }
+};
+
+const cjsResult = await bundler.bundleProject('/src/main.jsx', cfg, io2);
+ok(cjsResult.errors.length === 0, 'cjs bundle built: ' + JSON.stringify(cjsResult.errors));
+excludes(cjsResult.js, 'Dynamic require of', 'no CommonJS require shim in the bundle');
+includes(cjsResult.js, '/__devserver/vendor/react.js', 'cjs require("react") became a static vendor import');
+includes(cjsResult.js, 'createElement', 'cjs dependency code is in the bundle');
+await rm(root2, { recursive: true, force: true });
+
+// ---- the shim list must stay in sync with the built vendor bundles ----------
+console.log('\n[6] vendor export list matches the shipped bundles');
+const manifest = JSON.parse(
+  await readFile('../../app/src/main/assets/devserver/vendor/manifest.json', 'utf8')
+);
+for (const [file, meta] of Object.entries(manifest)) {
+  const shipped = [...(meta.exports || [])].sort().join(',');
+  const shimmed = [...(bundler.VENDOR_EXPORTS[file] || [])].sort().join(',');
+  ok(shipped === shimmed, `${file}: shim exports match the bundle (${meta.exports.length} names)`);
+}
 
 await rm(root, { recursive: true, force: true });
 

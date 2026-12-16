@@ -3,12 +3,14 @@
   "private": true,
   "type": "module",
   "version": "1.0.0",
-  "description": "Pre-bundles React/ReactDOM as offline ESM modules shipped inside the APK",
+  "description": "Pre-bundles React/ReactDOM as offline ESM modules shipped inside the APK (with a jsdom runtime test)",
   "scripts": {
-    "build": "node build-vendor.mjs"
+    "build": "node build-vendor.mjs",
+    "test": "node runtime-test.mjs"
   },
   "devDependencies": {
     "esbuild": "0.24.2",
+    "jsdom": "^31.3.0",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   }

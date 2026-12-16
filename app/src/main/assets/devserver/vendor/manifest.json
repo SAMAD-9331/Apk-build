@@ -1,22 +1,82 @@
 {
   "react.js": {
     "bytes": 8376,
-    "exports": 36
+    "exports": [
+      "Children",
+      "Component",
+      "Fragment",
+      "Profiler",
+      "PureComponent",
+      "StrictMode",
+      "Suspense",
+      "__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED",
+      "act",
+      "cloneElement",
+      "createContext",
+      "createElement",
+      "createFactory",
+      "createRef",
+      "forwardRef",
+      "isValidElement",
+      "lazy",
+      "memo",
+      "startTransition",
+      "unstable_act",
+      "useCallback",
+      "useContext",
+      "useDebugValue",
+      "useDeferredValue",
+      "useEffect",
+      "useId",
+      "useImperativeHandle",
+      "useInsertionEffect",
+      "useLayoutEffect",
+      "useMemo",
+      "useReducer",
+      "useRef",
+      "useState",
+      "useSyncExternalStore",
+      "useTransition",
+      "version"
+    ]
   },
   "react-dom.js": {
-    "bytes": 135073,
-    "exports": 12
+    "bytes": 136518,
+    "exports": [
+      "__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED",
+      "createPortal",
+      "createRoot",
+      "findDOMNode",
+      "flushSync",
+      "hydrate",
+      "hydrateRoot",
+      "render",
+      "unmountComponentAtNode",
+      "unstable_batchedUpdates",
+      "unstable_renderSubtreeIntoContainer",
+      "version"
+    ]
   },
   "react-dom-client.js": {
-    "bytes": 1004,
-    "exports": 2
+    "bytes": 1533,
+    "exports": [
+      "createRoot",
+      "hydrateRoot"
+    ]
   },
   "jsx-runtime.js": {
-    "bytes": 1538,
-    "exports": 3
+    "bytes": 2897,
+    "exports": [
+      "Fragment",
+      "jsx",
+      "jsxs"
+    ]
   },
   "jsx-dev-runtime.js": {
     "bytes": 746,
-    "exports": 2
+    "exports": [
+      "Fragment",
+      "jsxDEV"
+    ]
   }
 }
