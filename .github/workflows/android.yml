@@ -196,28 +196,24 @@ jobs:
           emulator-options: ${{ env.EMU_OPTS }}
           script: bash tools/smoke/smoke.sh
 
-      - name: Publish smoke log
+      - name: Publish smoke log as annotations
         if: always()
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const fs = require('fs');
-            const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { return '(' + f + ' missing: ' + e.message + ')'; } };
-            const body = [
-              '### Emulator smoke test report (run ' + context.runNumber + ')',
-              '',
-              '**env-report.txt**',
-              '```',
-              read('env-report.txt').slice(-3000),
-              '```',
-              '**smoke.log (tail)**',
-              '```',
-              read('smoke.log').slice(-55000),
-              '```'
-            ].join('\n');
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: 1,
-              body: body.slice(0, 65000)
-            });
+        run: |
+          esc() {
+            # escape for github actions workflow commands
+            printf '%s' "$1" | tr -d '\r' | sed -e 's/%/%25/g' -e 's/$//'
+          }
+          if [ -f env-report.txt ]; then
+            while IFS= read -r line; do echo "::notice::env $line"; done < env-report.txt
+          fi
+          if [ ! -f smoke.log ]; then
+            echo "::error::smoke.log was not created"
+            exit 0
+          fi
+          echo "::notice::smoke.log size $(wc -c < smoke.log) bytes"
+          # up to 9 annotations, ~900 chars each, from the tail (that is where failures print)
+          n=0
+          tail -c 9000 smoke.log | tr -d '\r' | fold -w 850 | tail -9 | while IFS= read -r line; do
+            n=$((n + 1))
+            echo "::error::LOG $n $(printf '%s' "$line" | sed -e 's/%/%25/g')"
+          done
