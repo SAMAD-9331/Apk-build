@@ -109,8 +109,21 @@ jobs:
       - name: Build debug APK
         run: |
           set +e
-          gradle assembleDebug --no-daemon --stacktrace --console=plain > gradle.log 2>&1
-          status=$?
+          # maven central likes to answer 429 on shared runners: retry a few times
+          status=1
+          for attempt in 1 2 3; do
+            gradle assembleDebug --no-daemon --stacktrace --console=plain > gradle.log 2>&1
+            status=$?
+            if [ "$status" = "0" ]; then
+              break
+            fi
+            if grep -qE "429|Too Many Requests" gradle.log; then
+              echo "attempt $attempt hit a maven rate limit, retrying in 30s"
+              sleep 30
+              continue
+            fi
+            break
+          done
           tail -n 40 gradle.log
           if [ "$status" != "0" ]; then
             grep -E "error:|error;|FAILURE:|Execution failed|Caused by" gradle.log | head -40 | while IFS= read -r line; do
