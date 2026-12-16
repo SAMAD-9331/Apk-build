@@ -101,19 +101,23 @@ Fail hone par **page ke neeche laal box** me file + line + reason dikhta hai, au
 
 CI ke 3 jobs green hone par hi APK release hota hai:
 
-1. **node tests** (`tools/bundler-test`) — 67 checks:
+1. **node tests** (`tools/bundler-test`) — 76 checks:
    transform mode (offline + CDN), real `node_modules` bundle mode, exports-map packages,
    css extraction, svg data url, helpful offline errors, path helpers.
 2. **APK build** — JDK 17 + SDK 34 + Gradle 8.7, phir APK ke andar assets verify
    (`esbuild.wasm`, vendor bundles, samples, engines).
-3. **Emulator smoke test** (Android 13, real APK) — 38 checks:
+3. **vendor runtime test** (`tools/vendor/runtime-test.mjs`) — 15 checks: shipped React files
+   are copied, their vendor URLs rewritten and a component is **really rendered in jsdom**
+   (createRoot + jsx-runtime + `useState` click), so "Dynamic require of …" style breakage
+   cannot ship again.
+4. **Emulator smoke test** (Android 13, real APK) — 41 checks:
    server up, esbuild.wasm ready, types stripped, vendored react served, **zero `esm.sh`**,
    `sample-bundle` load → `/__devserver/bundle.js` me node_modules code + vendor react-dom +
-   extracted CSS, overlay, no crash.
+   extracted CSS, overlay, no crash, aur vendor files me koi `Dynamic require` nahi.
 
 ```bash
-cd tools/bundler-test && npm install && npm test     # 67 checks
-cd tools/vendor && npm install && node build-vendor.mjs   # rebuild APK ke vendor modules
+cd tools/bundler-test && npm install && npm test          # 76 checks
+cd tools/vendor && npm install && npm run build && npm test  # vendor modules + 15 render checks
 ```
 
 ---
