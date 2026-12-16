@@ -14,6 +14,7 @@ fails=0
 checks=0
 
 pass() { checks=$((checks + 1)); echo "PASS  $1"; }
+dbg() { echo "dbg $*"; }
 fail() { checks=$((checks + 1)); fails=$((fails + 1)); echo "FAIL  $1"; }
 
 dump_diagnostics() {
@@ -158,9 +159,13 @@ push_tree() { # local_dir
       base64 -w0 "$f" | adb shell run-as "$PKG" sh -c "base64 -d > files/www/$f" || true
     done )
 }
-adb shell run-as "$PKG" rm -rf files/www || true
+adb shell run-as "$PKG" rm -rf files/www || dbg "rm -rf files/www failed"
 push_tree tools/smoke/bundle-project
-curl -s -m 20 "$BASE/__devserver/config?reload=1" > /dev/null || true
+dbg "www: $(adb shell run-as "$PKG" ls files/www 2>&1 | tr '\n' ' ')"
+dbg "node_modules: $(adb shell run-as "$PKG" ls files/www/node_modules 2>&1 | tr '\n' ' ')"
+dbg "tiny-lib: $(adb shell run-as "$PKG" cat files/www/node_modules/tiny-lib/lib/index.js 2>&1 | head -1)"
+curl -s -m 20 "$BASE/__devserver/config?reload=1" > /dev/null || dbg "config reload failed"
+dbg "health: $(curl -s -m 10 "$BASE/__devserver/health")"
 check "health shows bundle mode" "$BASE/__devserver/health" '"mode":"bundle"'
 check "health detected the entry" "$BASE/__devserver/health" '/src/main.tsx'
 check "index.html rewritten to the bundle" "$BASE/" "/__devserver/bundle.js"
@@ -171,7 +176,7 @@ if [ "$bundle_size" -gt 2000 ]; then
   pass "bundle.js produced ($bundle_size bytes)"
 else
   fail "bundle.js too small ($bundle_size bytes)"
-  printf '%s\n' "$bundle_body" | head -c 1500
+  dbg "bundle body: $(printf '%s' "$bundle_body" | head -c 600 | tr '\n' ' ')"
 fi
 if printf '%s' "$bundle_body" | grep -q "MARKER_FROM_NODE_MODULES"; then
   pass "node_modules code is inside the bundle"

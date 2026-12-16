@@ -1,5 +1,5 @@
 // .tsx sample - JSX yahan react/jsx-runtime import me convert hota hai (esbuild),
-// phir wo import esm.sh par point karta hai. Isliye is card ke liye internet chahiye.
+// jo APK ke andar pre-bundled hai. Internet ki zarurat nahi.
 
 interface RowProps {
   label: string;
@@ -41,7 +41,7 @@ if (mount) {
       rows={[
         { label: "JSX", detail: "parsed by esbuild" },
         { label: "Types", detail: "stripped" },
-        { label: "React", detail: "esm.sh se" },
+        { label: "React", detail: "APK ke andar se" },
         { label: "Output", detail: "plain ESM" },
       ]}
     />

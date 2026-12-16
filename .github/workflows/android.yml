@@ -230,7 +230,7 @@ jobs:
           print('::notice::smoke.log has %d bytes' % len(raw))
 
           lines = raw.splitlines()
-          keep = [l for l in lines if l.startswith(('PASS', 'FAIL', '==', 'server ', 'spawn ', 'install '))
+          keep = [l for l in lines if l.startswith(('PASS', 'FAIL', '==', 'dbg ', 'server ', 'spawn ', 'install '))
                   or ' checks ' in l or 'FAILED' in l or 'adb' in l.lower()[:12]]
 
           text = '\n'.join(keep) if keep else raw[-6000:]

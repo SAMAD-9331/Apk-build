@@ -1,6 +1,6 @@
 // Vite-style file: exactly the kind of code a Vite + React + TS project has.
 // Everything here is handled by the on-device bundler:
-//   react / react-dom/client  -> esm.sh (version from package.json)
+//   react / react-dom/client  -> pre-bundled inside the APK (offline)
 //   ./style.css               -> <link> injection module
 //   ./data.json               -> export default {...}
 //   ./logo.svg                -> URL string
@@ -19,7 +19,7 @@ interface Stat {
 }
 
 const stats: Stat[] = [
-  { label: "npm import", detail: "react -> esm.sh" },
+  { label: "npm import", detail: "react -> vendored" },
   { label: "react-dom/client", detail: "createRoot" },
   { label: "css import", detail: "./style.css" },
   { label: "json import", detail: "./data.json" },
