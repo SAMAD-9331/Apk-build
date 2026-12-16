@@ -68,7 +68,10 @@ Fail hone par **page ke neeche laal box** me file + line + reason dikhta hai, au
 
 - **Import project (.zip)** — zip-slip safe extract, single top folder auto-flatten
 - **Start / Stop** — server on/off (launch par auto-start)
-- **Preview / Open in browser** — in-app WebView ya Chrome
+- **Preview / Open in browser** — in-app preview **full screen** hota hai (koi title bar nahi),
+  corner me 3 chhote chips: `↻` reload, `⛶` full screen on/off, `✕` close
+- Error overlay benign browser noise (`ResizeObserver loop`, `Script error`) ignore karta hai;
+  asli error par page ke neeche laal bar aati hai — tap karke band karo
 - **Load offline bundle sample** — `node_modules` wala demo project (bundle mode dekho)
 - **Self test (bundler)** — esbuild se ek TSX snippet transform karke result dikhata hai
 - Status line: `mode: bundle|transform`, `cdn: on|off`, `engine: ready: esbuild 0.24.2`
