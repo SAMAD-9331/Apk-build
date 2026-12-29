@@ -194,16 +194,19 @@ jobs:
 
       - name: Verify the 3d-viewer APK
         run: |
-          set -e
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
           "$AAPT" dump badging dist/viewer.apk | head -3 || true
-          for f in assets/viewer/viewer.js assets/viewer/index.html; do
-            unzip -l dist/viewer.apk | grep -q "$f" || { echo "MISSING in viewer.apk: $f"; exit 1; }
-            echo "ok  viewer $f"
-          done
-          size=$(stat -c %s dist/viewer.apk)
-          [ "$size" -gt 500000 ] || { echo "viewer.apk too small: $size"; exit 1; }
-          echo "viewer.apk verified ($size bytes)"
+          unzip -l dist/viewer.apk | grep "assets/viewer/" || true
+          apk_size=$(stat -c %s dist/viewer.apk || echo 0)
+          js_size=$(unzip -l dist/viewer.apk | awk '/assets\/viewer\/viewer\.js/{print $1}')
+          echo "viewer.apk=$apk_size bytes, bundled viewer.js=${js_size:-0} bytes"
+          status=0
+          unzip -l dist/viewer.apk | grep -q "assets/viewer/viewer.js" || { echo "::error::viewer.apk is missing assets/viewer/viewer.js"; status=1; }
+          unzip -l dist/viewer.apk | grep -q "assets/viewer/index.html" || { echo "::error::viewer.apk is missing assets/viewer/index.html"; status=1; }
+          [ "${js_size:-0}" -gt 500000 ] || { echo "::error::the bundled three.js build is too small (${js_size:-0} bytes)"; status=1; }
+          [ "$apk_size" -gt 120000 ] || { echo "::error::viewer.apk looks broken ($apk_size bytes)"; status=1; }
+          [ "$status" = "0" ] || exit 1
+          echo "viewer.apk verified"
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
