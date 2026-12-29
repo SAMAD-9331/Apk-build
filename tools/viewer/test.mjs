@@ -31,6 +31,13 @@ ok(remoteUrls.length === 0, 'no remote resources are fetched', remoteUrls.slice(
 const html = await readFile(path.join(ASSETS, 'index.html'), 'utf8');
 ok(/<script src="viewer\.js"><\/script>/.test(html), 'index.html loads the bundle');
 ok(/id="open"/.test(html) && /id="file"/.test(html), 'open button + file input exist');
+const appSource = await readFile(path.resolve('src/app.js'), 'utf8');
+const boundIds = [...appSource.matchAll(/bindButton\("([a-z]+)"/g)].map((m) => m[1]);
+const missingButtons = boundIds.filter((id) => !new RegExp('id="' + id + '"').test(html));
+ok(missingButtons.length === 0, 'every button the script binds exists in the html', missingButtons.join(', '));
+for (const required of ['stage', 'name', 'stats', 'toast', 'busy', 'file']) {
+  ok(new RegExp('id="' + required + '"').test(html), 'html has #' + required);
+}
 ok(/viewport-fit=cover/.test(html), 'viewport is safe-area aware');
 ok(!/https?:\/\//.test(html), 'index.html has no remote assets');
 

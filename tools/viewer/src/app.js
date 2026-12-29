@@ -346,7 +346,11 @@ window.addEventListener("resize", function () {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-document.getElementById("spin").classList.add("on");
+var spinButton = document.getElementById("spin");
+if (spinButton) {
+  spinButton.classList.add("on");
+  controls.autoRotate = true;
+}
 
 demoTorus();
 

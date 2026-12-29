@@ -163,6 +163,7 @@ check_absent "no bare react import left" "$BASE/vite-style.tsx" "from \"react\""
 
 check "lucide icons -> vendored icon set" "$BASE/vite-style.tsx" "/__devserver/vendor/lucide-react.js"
 missing_out=$(curl -s -m 20 "$BASE/missing-pkg.tsx" 2>/dev/null || true)
+dbg "missing-pkg body: $(printf '%s' "$missing_out" | head -c 200 | tr '\n' ' ')"
 check_body "missing package -> placeholder module" "$missing_out" "missing.js?spec=not-a-real-pkg"
 check_body "missing named import is destructured" "$missing_out" "const { MagicIcon }"
 if printf '%s' "$missing_out" | grep -qE 'import[[:space:]]*\{[^}]*\}[[:space:]]*from[^\n]*missing\.js'; then
