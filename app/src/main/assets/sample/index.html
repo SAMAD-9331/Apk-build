@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dev Server &mdash; sample project</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <h1>Dev Server</h1>
+      <p class="sub">Ye sample project phone ke andar se serve ho raha hai.</p>
+    </header>
+
+    <section class="card">
+      <h2>1. TypeScript (.ts)</h2>
+      <p id="ts-status" class="muted">loading&hellip;</p>
+      <div id="ts-mount"></div>
+    </section>
+
+    <section class="card">
+      <h2>2. TSX / JSX (.tsx)</h2>
+      <p class="muted">JSX <code>react/jsx-runtime</code> import karta hai &mdash; wo APK ke andar
+        bundled hai, isliye <strong>internet ki zarurat nahi</strong>.</p>
+      <div id="tsx-mount"><p class="muted">loading&hellip;</p></div>
+    </section>
+
+    <section class="card">
+      <h2>3. Vite-style imports</h2>
+      <p class="muted">Ye file <code>react</code>, <code>react-dom/client</code>, CSS, JSON aur SVG
+        import karti hai &mdash; sab on-device handle hota hai. React/ReactDOM APK ke andar
+        pre-bundled hain, to <strong>bilkul offline</strong> chalta hai.</p>
+      <div id="vite-mount"><p class="muted">loading&hellip;</p></div>
+    </section>
+
+    <section class="card">
+      <h2>4. Apna project</h2>
+      <ol>
+        <li>Project ko <code>.zip</code> me pack karo (root me <code>index.html</code>).</li>
+        <li><strong>Import project (.zip)</strong> dabao.</li>
+        <li><strong>Start</strong> &rarr; <strong>Preview</strong>.</li>
+      </ol>
+      <p class="muted">Zip me <code>node_modules</code> ho to poora project esbuild se ek bundle
+        ban jata hai (offline, koi bhi package). Na ho to sirf react family APK se aata hai.</p>
+      <p class="muted">Kuch bhi fail ho to page ke neeche laal error box me exact file aur reason
+        dikhega &mdash; app ke console me bhi.</p>
+    </section>
+
+    <footer class="muted">served by Dev Server &middot; <span id="clock"></span></footer>
+  </main>
+
+  <script type="module" src="/main.ts"></script>
+  <script type="module" src="/hello.tsx"></script>
+  <script type="module" src="/vite-style.tsx"></script>
+</body>
+</html>

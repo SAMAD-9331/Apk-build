@@ -1,0 +1,31 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.viewer.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.viewer.app"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+// No dependencies: three.js is bundled into the assets, only the Android
+// framework is used, so the CI build has nothing that can fail to resolve.
+dependencies {
+}
