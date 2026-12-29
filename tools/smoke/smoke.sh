@@ -300,13 +300,20 @@ if [ -f dist/viewer.apk ]; then
   adb shell am force-stop com.viewer.app >/dev/null 2>&1 || true
   adb logcat -c >/dev/null 2>&1 || true
   adb shell am start -W -n com.viewer.app/.ViewerActivity >/dev/null 2>&1 || true
-  sleep 10
   if adb shell pidof com.viewer.app >/dev/null 2>&1; then
     pass "viewer app is running"
   else
     fail "viewer app is not running"
   fi
-  viewer_log=$(adb logcat -d -t 800 2>/dev/null | grep -i "3d-viewer" | tail -4 | tr '\n' ' ')
+  viewer_log=""
+  for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    sleep 4
+    viewer_log=$(adb logcat -d -t 1500 2>/dev/null | grep -i "3d-viewer" | tail -6 | tr '\n' ' ')
+    case "$viewer_log" in
+      *ready*) break ;;
+    esac
+    dbg "viewer attempt $attempt: $viewer_log"
+  done
   dbg "viewer log: $viewer_log"
   if printf '%s' "$viewer_log" | grep -q "ready"; then
     pass "viewer WebGL page reported ready"

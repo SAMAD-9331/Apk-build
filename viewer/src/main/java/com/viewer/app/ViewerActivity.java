@@ -2,6 +2,7 @@ package com.viewer.app;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.util.Log;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -23,6 +24,7 @@ import android.webkit.WebViewClient;
  */
 public class ViewerActivity extends Activity {
 
+    private static final String TAG = "3d-viewer";
     private static final int REQUEST_FILE = 1001;
 
     private WebView webView;
@@ -50,8 +52,29 @@ public class ViewerActivity extends Activity {
         settings.setDisplayZoomControls(false);
 
         webView.setBackgroundColor(0xFF0B1220);
-        webView.setWebViewClient(new WebViewClient());
+        WebView.setWebContentsDebuggingEnabled(true);
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                Log.i(TAG, "page loaded " + url);
+            }
+
+            @Override
+            public void onReceivedError(WebView view, int errorCode, String description,
+                                        String failingUrl) {
+                Log.e(TAG, "page error " + errorCode + " " + description + " " + failingUrl);
+            }
+        });
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(android.webkit.ConsoleMessage message) {
+                if (message != null) {
+                    Log.i(TAG, message.message() + " (" + message.sourceId() + ":"
+                            + message.lineNumber() + ")");
+                }
+                return true;
+            }
+
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
                                              FileChooserParams params) {
