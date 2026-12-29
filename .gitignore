@@ -29,6 +29,7 @@ app/src/main/assets/devserver/ESBUILD-LICENSE.md
 
 # Node build/test tooling
 tools/vendor/node_modules/
+tools/viewer/node_modules/
 
 tools/bundler-test/node_modules/
 tools/bundler-test/package-lock.json

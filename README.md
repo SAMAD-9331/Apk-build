@@ -1,3 +1,38 @@
+# 3d-viewer (Android APK) — simple offline 3D model viewer
+
+Phone me GLB / GLTF / OBJ / STL model kholo, ghumao, zoom karo — **koi internet nahi**.
+
+**Download:** `https://github.com/SAMAD-9331/Apk-build/releases/download/latest-apk/viewer.apk`
+
+- `Open model` → system file picker → `.glb` / `.gltf` / `.obj` / `.stl`
+- drag = ghumao · pinch = zoom · 2 finger = move
+- buttons: `Reset`, `Wire` (wireframe), `Grid` (grid + shadow on/off)
+- HUD me file ka naam, size aur triangle count
+- GLB sabse best (self-contained). GLTF me agar alag `.bin`/texture files hain to wo load nahi hongi.
+- Draco compressed models support nahi (export karte waqt Draco off rakho)
+- Shuru me ek demo torus knot dikhta hai, taaki app khali na lage
+
+Ye APK repo ke **dusre module** se banti hai:
+
+```
+viewer/                                  # android module (com.viewer.app, label "3d-viewer")
+├── src/main/java/com/viewer/app/ViewerActivity.java
+└── src/main/assets/viewer/
+    ├── index.html                       # full screen UI
+    └── viewer.js                        # built: three.js + loaders + app (offline, ~586 kB)
+tools/viewer/
+├── src/app.js                           # source (three + OrbitControls + GLTF/OBJ/STL loaders)
+├── build-viewer.mjs                     # esbuild -> assets/viewer/viewer.js
+└── test.mjs                             # bundle sanity checks
+```
+
+```bash
+cd tools/viewer && npm install && npm run build && npm test
+gradle :viewer:assembleDebug      # viewer/build/outputs/apk/debug/viewer-debug.apk
+```
+
+---
+
 # Dev Server (Android APK) — offline
 
 Phone ke andar chalne wala **dev server**, **bina internet ke**. `.zip` project import karo,

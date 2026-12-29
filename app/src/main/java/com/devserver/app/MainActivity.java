@@ -473,6 +473,11 @@ public class MainActivity extends Activity {
                     //noinspection ResultOfMethodCallIgnored
                     wwwDir.mkdirs();
                     final int files = AssetLoader.copyDir(getAssets(), sampleName, wwwDir);
+                    File fixtureModules = new File(wwwDir, "modules");
+                    if (fixtureModules.isDirectory()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        fixtureModules.renameTo(new File(wwwDir, "node_modules"));
+                    }
                     ui.post(new Runnable() {
                         @Override
                         public void run() {

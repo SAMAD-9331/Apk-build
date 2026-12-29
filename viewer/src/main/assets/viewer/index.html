@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>3d-viewer</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1220; }
+    body {
+      font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: #e2e8f0;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    #stage { position: fixed; inset: 0; }
+    #stage canvas { display: block; width: 100%; height: 100%; }
+
+    #hud {
+      position: fixed; left: 0; right: 0; top: 0;
+      padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+      display: flex; align-items: baseline; gap: 10px;
+      background: linear-gradient(180deg, rgba(2, 6, 23, .82), rgba(2, 6, 23, 0));
+      pointer-events: none;
+    }
+    #hud h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: .2px; }
+    #hud h1 span { color: #38bdf8; }
+    #name { font-size: 12px; color: #94a3b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #stats { margin-left: auto; font-size: 11px; color: #64748b; white-space: nowrap; }
+
+    #bar {
+      position: fixed; left: 0; right: 0; bottom: 0;
+      padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+      display: flex; gap: 8px;
+      background: linear-gradient(0deg, rgba(2, 6, 23, .92), rgba(2, 6, 23, 0));
+    }
+    #bar button {
+      flex: 1 1 0;
+      min-width: 0;
+      padding: 11px 6px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, .28);
+      background: rgba(15, 23, 42, .82);
+      color: #cbd5e1;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 550;
+      cursor: pointer;
+    }
+    #bar button:active { transform: scale(.97); }
+    #bar button.primary {
+      background: linear-gradient(180deg, #0ea5e9, #0284c7);
+      border-color: #38bdf8;
+      color: #f0f9ff;
+      font-weight: 650;
+    }
+    #bar button.on { border-color: #38bdf8; color: #7dd3fc; box-shadow: inset 0 0 0 1px rgba(56, 189, 248, .35); }
+
+    #hint {
+      position: fixed; left: 14px; bottom: calc(78px + env(safe-area-inset-bottom));
+      right: 14px; font-size: 11px; color: #64748b; text-align: center;
+      pointer-events: none;
+    }
+
+    #busy {
+      position: fixed; left: 50%; top: 50%; width: 34px; height: 34px;
+      margin: -17px 0 0 -17px; border-radius: 50%;
+      border: 3px solid rgba(56, 189, 248, .25);
+      border-top-color: #38bdf8;
+      opacity: 0; transition: opacity .15s;
+      animation: spin .8s linear infinite;
+      pointer-events: none;
+    }
+    #busy.show { opacity: 1; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    #toast {
+      position: fixed; left: 50%; top: calc(52px + env(safe-area-inset-top));
+      transform: translate(-50%, -8px);
+      max-width: calc(100vw - 40px);
+      padding: 9px 13px; border-radius: 10px;
+      background: rgba(15, 23, 42, .96);
+      border: 1px solid rgba(148, 163, 184, .3);
+      color: #e2e8f0; font-size: 12px; text-align: center;
+      opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s;
+    }
+    #toast.show { opacity: 1; transform: translate(-50%, 0); }
+    #toast.error { background: rgba(127, 29, 29, .96); border-color: #f87171; }
+
+    #file { display: none; }
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+
+  <div id="hud">
+    <h1>3d<span>-viewer</span></h1>
+    <div id="name">demo · torus knot</div>
+    <div id="stats"></div>
+  </div>
+
+  <div id="hint">drag = ghumao · pinch = zoom · 2 finger = move</div>
+
+  <div id="bar">
+    <button id="open" class="primary">Open model</button>
+    <button id="reset">Reset</button>
+    <button id="wire">Wire</button>
+    <button id="grid">Grid</button>
+  </div>
+
+  <div id="busy"></div>
+  <div id="toast"></div>
+
+  <input id="file" type="file"
+         accept=".glb,.gltf,.obj,.stl,model/gltf-binary,model/gltf+json,application/octet-stream" />
+
+  <script src="viewer.js"></script>
+</body>
+</html>

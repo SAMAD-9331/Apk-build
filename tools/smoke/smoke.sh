@@ -290,6 +290,43 @@ else
   fail "bundle.css missing the project styles"
 fi
 
+echo "== 3d-viewer app =="
+if [ -f dist/viewer.apk ]; then
+  if adb install -r -t dist/viewer.apk >/dev/null 2>&1; then
+    pass "viewer apk installed"
+  else
+    fail "viewer apk install failed"
+  fi
+  adb shell am force-stop com.viewer.app >/dev/null 2>&1 || true
+  adb logcat -c >/dev/null 2>&1 || true
+  adb shell am start -W -n com.viewer.app/.ViewerActivity >/dev/null 2>&1 || true
+  sleep 10
+  if adb shell pidof com.viewer.app >/dev/null 2>&1; then
+    pass "viewer app is running"
+  else
+    fail "viewer app is not running"
+  fi
+  viewer_log=$(adb logcat -d -t 800 2>/dev/null | grep -i "3d-viewer" | tail -4 | tr '\n' ' ')
+  dbg "viewer log: $viewer_log"
+  if printf '%s' "$viewer_log" | grep -q "ready"; then
+    pass "viewer WebGL page reported ready"
+  else
+    fail "viewer page did not report ready"
+  fi
+  if printf '%s' "$viewer_log" | grep -q "demo model"; then
+    pass "viewer rendered the demo model"
+  else
+    fail "viewer did not render the demo model"
+  fi
+  if adb logcat -d -t 800 2>/dev/null | grep -q "FATAL EXCEPTION"; then
+    fail "viewer app crashed"
+  else
+    pass "viewer did not crash"
+  fi
+else
+  fail "dist/viewer.apk missing"
+fi
+
 echo "== app still alive =="
 if adb shell pidof "$PKG" > /dev/null 2>&1; then
   pass "app process alive (no crash)"

@@ -1,0 +1,15 @@
+{
+  "name": "viewer-build",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Bundles the 3d-viewer WebGL app (three.js included) into the APK assets",
+  "scripts": {
+    "build": "node build-viewer.mjs",
+    "test": "node test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2",
+    "three": "0.169.0"
+  }
+}

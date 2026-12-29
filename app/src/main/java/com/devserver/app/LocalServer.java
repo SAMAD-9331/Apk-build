@@ -547,6 +547,13 @@ public class LocalServer {
             //noinspection ResultOfMethodCallIgnored
             staging.mkdirs();
             int files = AssetLoader.copyDir(assets, name, staging);
+            // the fixture ships node_modules as "modules" (the build snapshot
+            // drops real node_modules folders), restore the real name
+            File fixtureModules = new File(staging, "modules");
+            if (fixtureModules.isDirectory()) {
+                //noinspection ResultOfMethodCallIgnored
+                fixtureModules.renameTo(new File(staging, "node_modules"));
+            }
             // swap: the project folder is replaced in one step so requests that
             // arrive meanwhile never see a half deleted tree
             ZipImporter.deleteRecursive(root);
@@ -554,6 +561,11 @@ public class LocalServer {
                 //noinspection ResultOfMethodCallIgnored
                 root.mkdirs();
                 files = AssetLoader.copyDir(assets, name, root);
+                File copiedModules = new File(root, "modules");
+                if (copiedModules.isDirectory()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    copiedModules.renameTo(new File(root, "node_modules"));
+                }
             }
             boolean cdn = false;
             try {

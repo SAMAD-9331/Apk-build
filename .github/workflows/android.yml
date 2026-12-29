@@ -84,6 +84,24 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Build the 3d-viewer bundle
+        working-directory: tools/viewer
+        run: |
+          status=0
+          npm install --no-audit --no-fund > viewer.log 2>&1 || status=1
+          node build-viewer.mjs >> viewer.log 2>&1 || status=1
+          node test.mjs >> viewer.log 2>&1 || status=1
+          if [ "$status" = "0" ]; then
+            git diff --exit-code ../../viewer/src/main/assets/viewer >> viewer.log 2>&1 || status=1
+          fi
+          tail -n 15 viewer.log
+          if [ "$status" != "0" ]; then
+            tail -40 viewer.log | while IFS= read -r line; do
+              echo "::error::viewer: $line"
+            done
+            exit 1
+          fi
+
       - name: Fetch bundler engines (esbuild.wasm + TypeScript fallback)
         run: |
           set -e
@@ -135,10 +153,11 @@ jobs:
       - name: Show output
         run: find app/build/outputs -name "*.apk" -exec ls -lh {} \;
 
-      - name: Rename APK
+      - name: Collect APKs
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/server.apk
+          cp viewer/build/outputs/apk/debug/viewer-debug.apk dist/viewer.apk
           ls -lh dist/
 
       - name: Verify APK contents
@@ -165,7 +184,7 @@ jobs:
             assets/sample/main.ts \
             assets/sample/hello.tsx \
             assets/sample-bundle/index.html \
-            assets/sample-bundle/node_modules/tiny-lib/lib/index.js ; do
+            assets/sample-bundle/modules/tiny-lib/lib/index.js ; do
             unzip -l dist/server.apk | grep -q "$f" || { echo "MISSING: $f"; exit 1; }
             echo "ok  $f"
           done
@@ -173,11 +192,26 @@ jobs:
           unzip -l dist/server.apk | grep esbuild.wasm
           echo "APK verified."
 
-      - name: Upload artifact
+      - name: Verify the 3d-viewer APK
+        run: |
+          set -e
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
+          "$AAPT" dump badging dist/viewer.apk | head -3 || true
+          for f in assets/viewer/viewer.js assets/viewer/index.html; do
+            unzip -l dist/viewer.apk | grep -q "$f" || { echo "MISSING in viewer.apk: $f"; exit 1; }
+            echo "ok  viewer $f"
+          done
+          size=$(stat -c %s dist/viewer.apk)
+          [ "$size" -gt 500000 ] || { echo "viewer.apk too small: $size"; exit 1; }
+          echo "viewer.apk verified ($size bytes)"
+
+      - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: server-apk
-          path: dist/server.apk
+          name: apks
+          path: |
+            dist/server.apk
+            dist/viewer.apk
           if-no-files-found: error
 
       - name: Publish rolling release
@@ -189,14 +223,18 @@ jobs:
           body: |
             Auto built from `${{ github.sha }}` on branch `${{ github.ref_name }}`.
 
-            **Direct download:** `server.apk`
+            **Direct downloads:**
+            - `server.apk` — Dev server (zip projects, offline bundler)
+            - `viewer.apk` — 3d-viewer (GLB / GLTF / OBJ / STL viewer, offline)
 
             **Works offline**: react/react-dom are pre-bundled inside the APK, and if the
             zip contains node_modules the whole project is bundled with esbuild.wasm - no
             internet needed. esm.sh is only used if you tick "Allow CDN" in the app.
 
             Install: download -> allow install from this source -> open -> import a .zip project -> Start -> Preview.
-          files: dist/server.apk
+          files: |
+            dist/server.apk
+            dist/viewer.apk
           make_latest: true
 
   smoke-test:
@@ -208,10 +246,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download APK artifact
+      - name: Download APK artifacts
         uses: actions/download-artifact@v4
         with:
-          name: server-apk
+          name: apks
           path: dist
 
       - name: Detect KVM and pick emulator options
